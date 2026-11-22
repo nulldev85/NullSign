@@ -53,6 +53,7 @@ final class AppInstaller: ObservableObject {
 	private var _declineCheck: DispatchWorkItem?
 	private var _installedBefore: InstalledAppState?
 	private var _packageSize = 0
+	private var _payloadSentAt: Date?
 
 	init(app: AppInfoPresentable, isSharing: Bool = false) {
 		self.app = app
@@ -462,12 +463,14 @@ final class AppInstaller: ObservableObject {
 		case .sendingPayload:
 			fallbackPage = nil
 			_disarmDeclineWatch()
+			if _usesServer { _startProgressPolling() }
 			if _usesServer, _isSelfUpdate {
 				// You've tapped Install, so get out of iOS's way now. The
 				// server keeps sending the update from the background.
 				_stepAsideForSelfUpdate(reason: "iOS started downloading the update")
 			}
 		case .installing where _usesServer:
+			_payloadSentAt = _payloadSentAt ?? Date()
 			_startProgressPolling()
 			if _isSelfUpdate {
 				_stepAsideForSelfUpdate(reason: "the update was sent")
@@ -640,7 +643,6 @@ final class AppInstaller: ObservableObject {
 		let stallLimit = 60 + 60 * Double(_packageSize) / 1_000_000_000
 
 		_progressTask = Task.detached(priority: .utility) { [weak self, viewModel] in
-			let pollingStarted = Date()
 			var startedAt: Date?
 			var peak = 0.0
 			var logged = -1.0
@@ -652,8 +654,13 @@ final class AppInstaller: ObservableObject {
 			while !Task.isCancelled {
 				let raw = await UIApplication.installProgress(for: bundleID) ?? 0.0
 				let now = Date()
+				let payloadSentAt = await self?._payloadSentAt
 
-				if raw > 0, startedAt == nil { startedAt = now }
+				// Until the payload is sent, only a finished install ends the watch.
+				if startedAt == nil, raw > 0, payloadSentAt != nil || raw > 0.6 {
+					startedAt = now
+					lastChange = now
+				}
 				let hasStarted = startedAt != nil
 				peak = max(peak, raw)
 				if raw != last {
@@ -687,7 +694,7 @@ final class AppInstaller: ObservableObject {
 				var endReason: String?
 				if hasStarted, let zeroSince, now.timeIntervalSince(zeroSince) > 2 {
 					endReason = "progress ended"
-				} else if !hasStarted, now.timeIntervalSince(pollingStarted) > 120 {
+				} else if !hasStarted, let payloadSentAt, now.timeIntervalSince(payloadSentAt) > 120 {
 					endReason = "never started"
 				} else if hasStarted, now.timeIntervalSince(lastChange) > stallLimit {
 					endReason = "progress stuck at \(raw) for \(Int(stallLimit))s"
