@@ -21,7 +21,6 @@ class ServerInstaller: Identifiable, ObservableObject {
 	private var _needsShutdown = false
 
 	var packageUrl: URL?
-	var manifestUrl: URL?
 	private(set) var startupError: Error?
 	var app: AppInfoPresentable
 	@ObservedObject var viewModel: InstallerStatusViewModel
@@ -36,7 +35,7 @@ class ServerInstaller: Identifiable, ObservableObject {
 		self.viewModel = viewModel
 		self.route = route
 
-		FileLogger.log("installer starting: route=\(route) host=\(sni()) port=\(port) ipFix=\(getIPFix())", category: "install")
+		FileLogger.log("installer starting: route=\(route) host=\(sni()) port=\(port)", category: "install")
 
 		do {
 			let server = try setupApp(port: port)
@@ -121,10 +120,8 @@ class ServerInstaller: Identifiable, ObservableObject {
 		}
 	}
 	
-	// installd fails silently when unreachable, so prove it first — but not for Semi Local, where probing a LAN address would prompt for local network access.
+	// installd fails silently when unreachable, so prove it first.
 	func selfCheck() async -> Error? {
-		guard getServerMethod() != 1 else { return nil }
-
 		let host = sni()
 		let addresses = Self.resolve(host)
 		FileLogger.log("\(host) resolves to \(addresses.isEmpty ? "nothing" : addresses.joined(separator: ", "))", category: "install")
@@ -164,14 +161,5 @@ class ServerInstaller: Identifiable, ObservableObject {
 		DispatchQueue.main.async {
 			self.viewModel.status = newStatus
 		}
-	}
-
-	/// 1 for Semi Local, 0 for Fully Local, as the route decides.
-	func getServerMethod() -> Int {
-		route == .semiLocal ? 1 : 0
-	}
-
-	func getIPFix() -> Bool {
-		UserDefaults.standard.bool(forKey: "Feather.ipFix")
 	}
 }

@@ -419,13 +419,17 @@ final class AppInstaller: ObservableObject {
 		return try await task.value
 	}
 
-	/// Tries each way of reaching iOS, the one picked in Settings first, and
-	/// sends the app through the first that actually answers. A certificate
-	/// that's missing, expired or untrusted, or a manifest site that's down,
-	/// just moves on to the next.
+	/// Serves the app from NullSign's own server on this device, with the
+	/// certificate made here. Until that certificate is trusted, it opens the
+	/// one-time setup instead of failing quietly.
 	private func _serveForOTA(_ packageUrl: URL) async {
 		let routes = InstallRoute.candidates()
-		FileLogger.log("install routes to try: \(routes.map(\.description).joined(separator: ", "))", category: "install")
+		FileLogger.log("install routes to try: \(routes.isEmpty ? "none, the on-device certificate isn't trusted yet" : routes.map(\.description).joined(separator: ", "))", category: "install")
+		guard !routes.isEmpty else {
+			LocalCertificateSetup.shared.present()
+			viewModel.status = .broken(Self.error(.localized("Finish NullSign's one-time setup first: install its profile, then trust it. It takes about 30 seconds and then installs just work.")))
+			return
+		}
 
 		var lastFailure: Error?
 		for route in routes {
@@ -440,13 +444,6 @@ final class AppInstaller: ObservableObject {
 			_packageSize = (try? packageUrl.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
 
 			var failure = server.startupError
-			if failure == nil, route == .semiLocal {
-				viewModel.status = .sendingManifest
-				server.manifestUrl = await ManifestService.resolve(for: app, payload: server.payloadEndpoint)
-				if server.manifestUrl == nil {
-					failure = Self.error(.localized("The install site didn't answer. Check your connection and try again."))
-				}
-			}
 			if failure == nil {
 				failure = await server.selfCheck()
 			}
@@ -475,7 +472,7 @@ final class AppInstaller: ObservableObject {
 		switch status {
 		case .ready where _usesServer:
 			_armDeclineWatch()
-			_openInstall(_server?.route == .semiLocal ? _server?.iTunesLinkExternal : _server?.iTunesLink)
+			_openInstall(_server?.iTunesLink)
 		case .sendingManifest where _progressTask == nil:
 			_armDeclineWatch()
 		case .sendingPayload:

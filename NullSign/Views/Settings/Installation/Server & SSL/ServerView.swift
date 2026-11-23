@@ -6,73 +6,31 @@
 //
 
 import SwiftUI
-import NimbleJSON
 import NimbleViews
 
-// MARK: - Extension: Model
-extension ServerView {
-	struct ServerPackModel: Decodable {
-		var cert: String
-		var ca: String
-		var key: String
-		var info: ServerPackInfo
-		
-		private enum CodingKeys: String, CodingKey {
-			case cert, ca, key1, key2, info
-		}
-		
-		init(from decoder: Decoder) throws {
-			let container = try decoder.container(keyedBy: CodingKeys.self)
-			cert = try container.decode(String.self, forKey: .cert)
-			ca = try container.decode(String.self, forKey: .ca)
-			let key1 = try container.decode(String.self, forKey: .key1)
-			let key2 = try container.decode(String.self, forKey: .key2)
-			key = key1 + key2
-			info = try container.decode(ServerPackInfo.self, forKey: .info)
-		}
-		
-		struct ServerPackInfo: Decodable {
-			var issuer: Domains
-			var domains: Domains
-		}
-		
-		struct Domains: Decodable {
-			var commonName: String
-			
-			private enum CodingKeys: String, CodingKey {
-				case commonName = "commonName"
-			}
-		}
-	}
-}
-
 // MARK: - View
+/// NullSign installs through its own server on this device, with a
+/// certificate it made here. The only setup is trusting that certificate once.
 struct ServerView: View {
 	@Environment(\.scenePhase) private var _scenePhase
-	@AppStorage("Feather.ipFix") private var _ipFix: Bool = false
-	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 0
-	@AppStorage(LocalCertificate.enabledKey) private var _useLocalCertificate: Bool = false
 	@AppStorage(AppInstaller.detectsRejectionKey) private var _detectsRejection: Bool = true
-	@State private var _isTrusted = false
-	private let _serverMethods: [String] = [.localized("Fully Local"), .localized("Semi Local")]
-	
+	@ObservedObject private var _setup = LocalCertificateSetup.shared
+
 	// MARK: Body
 	var body: some View {
 		Group {
 			Section {
-				Picker(.localized("Server Type"), systemImage: "server.rack", selection: $_serverMethod) {
-					ForEach(_serverMethods.indices, id: \.description) { index in
-						Text(_serverMethods[index]).tag(index)
-					}
+				LabeledContent(.localized("Certificate")) {
+					Text(_setup.isTrusted ? String.localized("Trusted") : String.localized("Not Trusted"))
+						.foregroundStyle(_setup.isTrusted ? NullSignStyle.success : NullSignStyle.warning)
 				}
-				Toggle(.localized("Only use localhost address"), systemImage: "lifepreserver", isOn: $_ipFix)
-					.disabled(_serverMethod != 1)
+				Button(String.localized("Set Up Certificate"), systemImage: "lock.shield") {
+					_setup.isPresented = true
+				}
+			} footer: {
+				Text(.localized("Apps install through NullSign's own server on this iPhone, with a certificate made right here. Nothing outside your phone is involved. iOS only needs to trust it once."))
 			}
 			.listRowBackground(NullSignStyle.groupedSurface)
-			
-			if _serverMethod == 0 {
-				_certificateSection
-			}
 
 			Section {
 				Toggle(.localized("Detect Failed Installs"), systemImage: "exclamationmark.shield", isOn: $_detectsRejection)
@@ -81,61 +39,9 @@ struct ServerView: View {
 			}
 			.listRowBackground(NullSignStyle.groupedSurface)
 		}
-		.task(id: _useLocalCertificate) { _refreshTrust() }
+		.onAppear { _setup.refresh() }
 		.onChange(of: _scenePhase) { phase in
-			if phase == .active { _refreshTrust() }
+			if phase == .active { _setup.refresh() }
 		}
-	}
-}
-
-// MARK: - View extension
-private extension ServerView {
-	var _certificateSection: some View {
-		Section {
-			Picker(.localized("Certificate"), systemImage: "lock.shield", selection: $_useLocalCertificate) {
-				Text(.localized("Hosted")).tag(false)
-				Text(.localized("On Device")).tag(true)
-			}
-
-			if _useLocalCertificate {
-				LabeledContent(.localized("Status")) {
-					Text(_isTrusted ? .localized("Trusted") : .localized("Not Trusted"))
-						.foregroundStyle(_isTrusted ? NullSignStyle.success : NullSignStyle.warning)
-				}
-				Button(.localized("Install Profile"), systemImage: "arrow.down.doc") {
-					do {
-						try LocalCertificateProfileServer.open()
-					} catch {
-						UIAlertController.showAlertWithOk(title: .localized("Certificate"), message: error.localizedDescription)
-					}
-				}
-			} else {
-				Button(.localized("Update SSL Certificates"), systemImage: "arrow.down.doc") {
-					FR.downloadSSLCertificates { success in
-						DispatchQueue.main.async {
-							UIAlertController.showAlertWithOk(
-								title: .localized("SSL Certificates"),
-								message: success
-									? .localized("Certificates updated successfully.")
-									: .localized("Failed to download, check your internet connection and try again.")
-							)
-						}
-					}
-				}
-			}
-		} footer: {
-			if _useLocalCertificate {
-				Text(.localized("After installing the profile, turn on full trust for it in Settings › General › About › Certificate Trust Settings. If the certificate you picked can't be used, NullSign tries the other one, then Semi Local, so installs keep working."))
-			} else {
-				Text(.localized("If the certificate you picked can't be used, NullSign tries the other one, then Semi Local, so installs keep working."))
-			}
-		}
-		.listRowBackground(NullSignStyle.groupedSurface)
-	}
-
-	func _refreshTrust() {
-		guard _useLocalCertificate else { return }
-		try? LocalCertificate.prepare()
-		_isTrusted = LocalCertificate.isTrusted
 	}
 }

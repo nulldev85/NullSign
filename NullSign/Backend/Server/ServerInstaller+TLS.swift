@@ -28,18 +28,14 @@ extension ServerInstaller {
 		let app = Application(Self.env)
 		app.threadPool = .init(numberOfThreads: 1)
 		
-		if getServerMethod() != 1 {
-			if let tls = try tls() {
-				app.http.server.configuration.tlsConfiguration = tls
-			} else {
-				FileLogger.error("no certificate found, serving plain HTTP on an https:// url — iOS will refuse this", category: "install")
-			}
+		if let tls = try tls() {
+			app.http.server.configuration.tlsConfiguration = tls
 		}
 		
 		app.http.server.configuration.hostname = sni()
 		app.http.server.configuration.tcpNoDelay = true
 		// .localhost names resolve to ::1 before 127.0.0.1, so listen dual stack for them.
-		let anyAddress = route == .onDevice ? "::" : "0.0.0.0"
+		let anyAddress = "::"
 		app.http.server.configuration.address = .hostname(anyAddress, port: port)
 		app.http.server.configuration.port = port
 		app.routes.defaultMaxBodySize = "128mb"
@@ -50,44 +46,19 @@ extension ServerInstaller {
 	
 	// MARK: Files/IP
 	func sni() -> String {
-		let localhost = "127.0.0.1"
-		
-		if getServerMethod() == 1 {
-			return !self.getIPFix()
-			? (Self.getLocalAddress() ?? localhost)
-			: localhost
-		} else if route == .onDevice {
-			return LocalCertificate.host
-		} else {
-			return readCommonName() ?? localhost
-		}
+		LocalCertificate.host
 	}
 	
+	/// The certificate NullSign made on this device, trusted once by you.
 	func tls() throws -> TLSConfiguration? {
-		let crt: URL
-		let pem: URL
-
-		if route == .onDevice {
-			try LocalCertificate.prepare()
-			crt = LocalCertificate.chainURL
-			pem = LocalCertificate.keyURL
-			FileLogger.log("cert=on device", category: "install")
-		} else {
-			guard let pair = Self.certificatePair() else {
-				FileLogger.error("server.crt or server.pem missing from both Documents and the bundle", category: "install")
-				return nil
-			}
-			crt = pair.crt
-			pem = pair.pem
-
-			let source = crt.path.contains("/Documents/") ? "Documents" : "bundle"
-			FileLogger.log("cert=\(source) expires=\(Self.certificateExpiry(crt))", category: "install")
-		}
+		try LocalCertificate.prepare()
+		let crt = LocalCertificate.chainURL
+		let pem = LocalCertificate.keyURL
 		
 		do {
 			let chain = try NIOSSLCertificate.fromPEMFile(crt.path)
 			let key = try NIOSSLPrivateKey(file: pem.path, format: .pem)
-			FileLogger.log("loaded certificate chain of \(chain.count) (a leaf plus intermediates is expected)", category: "install")
+			FileLogger.log("loaded the on-device certificate chain of \(chain.count)", category: "install")
 			
 			return try TLSConfiguration.makeServerConfiguration(
 				certificateChain: chain.map { NIOSSLCertificateSource.certificate($0) },
@@ -98,53 +69,9 @@ extension ServerInstaller {
 			throw error
 		}
 	}
-	
-	func readCommonName() -> String? {
-		guard
-			let url = Self.getUrl("commonName", ext: "txt"),
-			let name = try? String(contentsOf: url, encoding: .utf8)
-				.trimmingCharacters(in: .whitespacesAndNewlines),
-			!name.isEmpty
-		else {
-			return nil
-		}
-		
-		// A wildcard CN is not a hostname; any concrete label under it both matches the cert and resolves.
-		return name.hasPrefix("*.") ? "local" + name.dropFirst() : name
-	}
 }
 
 extension ServerInstaller {
-	// Newest expiry wins so a bundled cert can replace a stale download.
-	static func certificatePair() -> (crt: URL, pem: URL)? {
-		let documents = (
-			crt: URL.documentsDirectory.appendingPathComponent("server.crt"),
-			pem: URL.documentsDirectory.appendingPathComponent("server.pem")
-		)
-		let bundled = Bundle.main.url(forResource: "server", withExtension: "crt").flatMap { crt in
-			Bundle.main.url(forResource: "server", withExtension: "pem").map { (crt: crt, pem: $0) }
-		}
-
-		return [documents, bundled]
-			.compactMap { $0 }
-			.filter { FileManager.default.fileExists(atPath: $0.crt.path) && FileManager.default.fileExists(atPath: $0.pem.path) }
-			.max { certificateExpiry($0.crt) < certificateExpiry($1.crt) }
-	}
-
-	static func certificateExpiry(_ url: URL) -> Date {
-		(try? String(contentsOf: url, encoding: .utf8)).map { certificateExpiry(pem: $0) } ?? .distantPast
-	}
-
-	static func certificateExpiry(pem: String) -> Date {
-		guard
-			let leaf = try? PEMDocument.parseMultiple(pemString: pem).first,
-			let certificate = try? X509.Certificate(pemDocument: leaf)
-		else {
-			return .distantPast
-		}
-		return certificate.notValidAfter
-	}
-
 	static func getUrl(_ name: String, ext: String) -> URL? {
 		let fileManager = FileManager.default
 

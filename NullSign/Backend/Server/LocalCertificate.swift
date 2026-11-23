@@ -11,12 +11,7 @@ import SwiftASN1
 import X509
 
 enum LocalCertificate {
-	static let enabledKey = "RyukSign.useLocalCertificate"
 	static let host = "nullsign.localhost"
-
-	static var isEnabled: Bool {
-		UserDefaults.standard.bool(forKey: enabledKey)
-	}
 
 	static var chainURL: URL { _directory.appendingPathComponent("server.crt") }
 	static var keyURL: URL { _directory.appendingPathComponent("server.pem") }

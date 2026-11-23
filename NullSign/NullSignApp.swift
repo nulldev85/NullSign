@@ -21,6 +21,7 @@ struct NullSignApp: App {
     @StateObject var downloadManager = DownloadManager.shared
     @StateObject private var tabSelection = TabSelectionObserver.shared
     @StateObject private var selfUpdate = SelfUpdateManager.shared
+    @StateObject private var certificateSetup = LocalCertificateSetup.shared
     let storage = Storage.shared
 
     private var activeManualDownloads: [Download] {
@@ -135,6 +136,14 @@ struct NullSignApp: App {
             }
             .task {
                 await selfUpdate.checkOnLaunch()
+                // Until iOS trusts NullSign's own certificate, installs can't
+                // run, so offer the one-time setup (after any update page).
+                if !selfUpdate.presentUpdatePrompt {
+                    certificateSetup.presentIfNeeded()
+                }
+            }
+            .sheet(isPresented: $certificateSetup.isPresented) {
+                CertificateSetupView()
             }
             .fullScreenCover(isPresented: $selfUpdate.presentUpdatePrompt) {
                 if let release = selfUpdate.available {
@@ -425,7 +434,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 			AppleTVManager.shared.startScanning()
 		}
 		_migrateNullSign1InstallationMethod()
-		FR.refreshSSLCertificatesIfStale()
+		LocalCertificateSetup.removeDownloadedCertificate()
 		_registerBackgroundTasks()
 
 		DownloadManager.shared.errorDelegate = self

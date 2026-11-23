@@ -13,7 +13,7 @@ import UIKit.UIGraphicsImageRenderer
 extension ServerInstaller {
 	var plistEndpoint: URL {
 		var comps = URLComponents()
-		comps.scheme = self.getServerMethod() == 1 ? "http" : "https"
+		comps.scheme = "https"
 		comps.host = sni()
 		comps.path = "/\(id).plist"
 		comps.port = port
@@ -22,7 +22,7 @@ extension ServerInstaller {
 
 	var payloadEndpoint: URL {
 		var comps = URLComponents()
-		comps.scheme = self.getServerMethod() == 1 ? "http" : "https"
+		comps.scheme = "https"
 		comps.host = sni()
 		comps.path = "/\(id).ipa"
 		comps.port = port
@@ -31,7 +31,7 @@ extension ServerInstaller {
 	
 	var pageEndpoint: URL {
 		var comps = URLComponents()
-		comps.scheme = self.getServerMethod() == 1 ? "http" : "https"
+		comps.scheme = "https"
 		comps.host = sni()
 		comps.path = "/install"
 		comps.port = port
@@ -40,14 +40,6 @@ extension ServerInstaller {
 	
 	var iTunesLink: String {
 		_iTunesLink(with: plistEndpoint.absoluteString)
-	}
-	
-	var iTunesLinkExternal: String? {
-		guard let encoded = manifestUrl?.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
-			return nil
-		}
-		
-		return _iTunesLink(with: encoded)
 	}
 	
 	private func _iTunesLink(with url: String) -> String {
@@ -92,7 +84,7 @@ extension ServerInstaller {
 	var html: String {
 		"""
 		<html style="background-color: black;">
-		<script type="text/javascript">window.location="\(iTunesLinkExternal ?? "")"</script>
+		<script type="text/javascript">window.location="\(iTunesLink)"</script>
 		</html>
 		"""
 	}

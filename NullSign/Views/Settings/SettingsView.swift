@@ -248,12 +248,8 @@ extension SettingsView {
 
         switch UserDefaults.standard.integer(forKey: "Feather.installationMethod") {
         case 0: // Server
-            let serverMethod = UserDefaults.standard.integer(forKey: "Feather.serverMethod")
-            let ipFix = UserDefaults.standard.bool(forKey: "Feather.ipFix")
-            let serverType = (serverMethod == 0) ? "Fully Local" : "Semi Local"
             configurationSection += "- Install method: `Server`\n"
-            configurationSection += "  - Server type: `\(serverType)`\n"
-            configurationSection += "  - IP Fix: `\(ipFix)`\n"
+            configurationSection += "  - On-device certificate trusted: `\(LocalCertificate.isTrusted)`\n"
         case 1: // idevice
             let pairingPath = HeartbeatManager.pairingFile()
             let pairingExists = FileManager.default.fileExists(atPath: pairingPath)
