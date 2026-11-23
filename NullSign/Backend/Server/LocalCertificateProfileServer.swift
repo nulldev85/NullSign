@@ -13,6 +13,8 @@ import Vapor
 enum LocalCertificateProfileServer {
 	private static var _server: Application?
 	private static var _keepAlive: BackgroundTaskManager?
+	/// The page Safari opens and the route that answers it share this name.
+	private static let _fileName = "NullSign.mobileconfig"
 
 	static func open() throws {
 		let profile = try LocalCertificate.profile()
@@ -21,7 +23,7 @@ enum LocalCertificateProfileServer {
 		let port = Int.random(in: 4000...8000)
 		let server = Application(ServerInstaller.env)
 		server.http.server.configuration.address = .hostname("127.0.0.1", port: port)
-		server.get("RyukSign.mobileconfig") { _ in
+		server.get(PathComponent(stringLiteral: _fileName)) { _ in
 			Response(
 				status: .ok,
 				headers: ["Content-Type": "application/x-apple-aspen-config"],
@@ -44,7 +46,7 @@ enum LocalCertificateProfileServer {
 		keepAlive.start()
 		_keepAlive = keepAlive
 
-		UIApplication.shared.open(URL(string: "http://127.0.0.1:\(port)/NullSign.mobileconfig")!)
+		UIApplication.shared.open(URL(string: "http://127.0.0.1:\(port)/\(_fileName)")!)
 		DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
 			if _server === server { stop() }
 		}
