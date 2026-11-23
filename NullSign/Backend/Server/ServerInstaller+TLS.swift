@@ -39,7 +39,7 @@ extension ServerInstaller {
 		app.http.server.configuration.hostname = sni()
 		app.http.server.configuration.tcpNoDelay = true
 		// .localhost names resolve to ::1 before 127.0.0.1, so listen dual stack for them.
-		let anyAddress = getServerMethod() == 0 && LocalCertificate.isEnabled ? "::" : "0.0.0.0"
+		let anyAddress = route == .onDevice ? "::" : "0.0.0.0"
 		app.http.server.configuration.address = .hostname(anyAddress, port: port)
 		app.http.server.configuration.port = port
 		app.routes.defaultMaxBodySize = "128mb"
@@ -56,7 +56,7 @@ extension ServerInstaller {
 			return !self.getIPFix()
 			? (Self.getLocalAddress() ?? localhost)
 			: localhost
-		} else if LocalCertificate.isEnabled {
+		} else if route == .onDevice {
 			return LocalCertificate.host
 		} else {
 			return readCommonName() ?? localhost
@@ -67,7 +67,7 @@ extension ServerInstaller {
 		let crt: URL
 		let pem: URL
 
-		if LocalCertificate.isEnabled {
+		if route == .onDevice {
 			try LocalCertificate.prepare()
 			crt = LocalCertificate.chainURL
 			pem = LocalCertificate.keyURL

@@ -125,7 +125,9 @@ private extension ServerView {
 			}
 		} footer: {
 			if _useLocalCertificate {
-				Text(.localized("After installing the profile, turn on full trust for it in Settings › General › About › Certificate Trust Settings."))
+				Text(.localized("After installing the profile, turn on full trust for it in Settings › General › About › Certificate Trust Settings. If the certificate you picked can't be used, NullSign tries the other one, then Semi Local, so installs keep working."))
+			} else {
+				Text(.localized("If the certificate you picked can't be used, NullSign tries the other one, then Semi Local, so installs keep working."))
 			}
 		}
 		.listRowBackground(NullSignStyle.groupedSurface)

@@ -16,7 +16,7 @@ final class SigningLog: ObservableObject {
 	private static let _maxLines = 4000
 	private static let _flushInterval = 0.08
 
-	private let _queue = DispatchQueue(label: "app.ryuksign.signinglog")
+	private let _queue = DispatchQueue(label: "app.nullsign.signinglog")
 	private var _pending: [LogEntry] = []
 	private var _flushScheduled = false
 

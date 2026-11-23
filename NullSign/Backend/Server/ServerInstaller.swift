@@ -28,13 +28,15 @@ class ServerInstaller: Identifiable, ObservableObject {
 	private var _server: Application?
 
 	private var backgroundTaskManager: BackgroundTaskManager?
+	/// How this server gets the app to iOS.
+	let route: InstallRoute
 
-	init(app: AppInfoPresentable, viewModel: InstallerStatusViewModel) throws {
+	init(app: AppInfoPresentable, viewModel: InstallerStatusViewModel, route: InstallRoute) throws {
 		self.app = app
 		self.viewModel = viewModel
+		self.route = route
 
-		let mode = getServerMethod() == 1 ? "semi-local" : "fully-local"
-		FileLogger.log("installer starting: mode=\(mode) host=\(sni()) port=\(port) ipFix=\(getIPFix())", category: "install")
+		FileLogger.log("installer starting: route=\(route) host=\(sni()) port=\(port) ipFix=\(getIPFix())", category: "install")
 
 		do {
 			let server = try setupApp(port: port)
@@ -141,7 +143,7 @@ class ServerInstaller: Identifiable, ObservableObject {
 			return nil
 		} catch {
 			FileLogger.error("self check could not reach \(url.absoluteString): \(error.localizedDescription)", category: "install")
-			if LocalCertificate.isEnabled, !LocalCertificate.isTrusted {
+			if route == .onDevice, !LocalCertificate.isTrusted {
 				return NSError(domain: "Install", code: -1, userInfo: [
 					NSLocalizedDescriptionKey: String.localized("The on-device certificate isn't trusted yet. Install its profile and turn on full trust in Settings › Installation.")
 				])
@@ -164,8 +166,9 @@ class ServerInstaller: Identifiable, ObservableObject {
 		}
 	}
 
+	/// 1 for Semi Local, 0 for Fully Local, as the route decides.
 	func getServerMethod() -> Int {
-		UserDefaults.standard.integer(forKey: "Feather.serverMethod")
+		route == .semiLocal ? 1 : 0
 	}
 
 	func getIPFix() -> Bool {

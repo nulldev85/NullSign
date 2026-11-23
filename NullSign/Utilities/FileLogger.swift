@@ -11,14 +11,26 @@ import Foundation
 import OSLog
 
 enum FileLogger {
-	private static let _queue = DispatchQueue(label: "app.ryuksign.filelogger")
+	private static let _queue = DispatchQueue(label: "app.nullsign.filelogger")
 	private static let _fm = FileManager.default
 	private static let _maxBytes: UInt64 = 2 * 1024 * 1024 // rotate at ~2 MB
 
-	/// `Documents/Logs/ryuksign.log`
+	/// `Documents/Logs/nullsign.log`
 	static var logFileURL: URL {
-		_fm.logs.appendingPathComponent("ryuksign.log")
+		_ = _renamedOldLogs
+		return _fm.logs.appendingPathComponent("nullsign.log")
 	}
+
+	/// Logs from before the rename move over once, so nothing is lost.
+	private static let _renamedOldLogs: Void = {
+		for (old, new) in [("ryuksign.log", "nullsign.log"), ("ryuksign.1.log", "nullsign.1.log")] {
+			let from = _fm.logs.appendingPathComponent(old)
+			let to = _fm.logs.appendingPathComponent(new)
+			if _fm.fileExists(atPath: from.path), !_fm.fileExists(atPath: to.path) {
+				try? _fm.moveItem(at: from, to: to)
+			}
+		}
+	}()
 
 	private static var _rotatedFileURL: URL {
 		logFileURL.deletingPathExtension().appendingPathExtension("1.log")

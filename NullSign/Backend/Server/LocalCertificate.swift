@@ -12,7 +12,7 @@ import X509
 
 enum LocalCertificate {
 	static let enabledKey = "RyukSign.useLocalCertificate"
-	static let host = "ryuksign.localhost"
+	static let host = "nullsign.localhost"
 
 	static var isEnabled: Bool {
 		UserDefaults.standard.bool(forKey: enabledKey)
@@ -149,6 +149,12 @@ enum LocalCertificate {
 
 	// MARK: Trust
 
+	/// Whether NullSign has made its on-device authority yet (it does the
+	/// first time you pick On Device or install the profile).
+	static var hasAuthority: Bool {
+		FileManager.default.fileExists(atPath: _authorityURL.path)
+	}
+
 	static var isTrusted: Bool {
 		guard
 			let server = try? _load(chainURL),
@@ -181,17 +187,17 @@ enum LocalCertificate {
 		let payload: [String: Any] = [
 			"PayloadType": "com.apple.security.root",
 			"PayloadVersion": 1,
-			"PayloadIdentifier": "com.ryuksign.localcertificate.authority",
+			"PayloadIdentifier": "com.nullsign.localcertificate.authority",
 			"PayloadUUID": UUID().uuidString,
 			"PayloadDisplayName": "NullSign Local Authority",
-			"PayloadCertificateFileName": "RyukSign.cer",
+			"PayloadCertificateFileName": "NullSign.cer",
 			"PayloadContent": Data(der)
 		]
 
 		let profile: [String: Any] = [
 			"PayloadType": "Configuration",
 			"PayloadVersion": 1,
-			"PayloadIdentifier": "com.ryuksign.localcertificate",
+			"PayloadIdentifier": "com.nullsign.localcertificate",
 			"PayloadUUID": UUID().uuidString,
 			"PayloadDisplayName": "NullSign Local Install",
 			"PayloadDescription": "Lets NullSign install apps through its own server on this device.",
