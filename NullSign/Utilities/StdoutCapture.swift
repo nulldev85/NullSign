@@ -12,7 +12,7 @@ final class StdoutCapture {
 	static let shared = StdoutCapture()
 	private init() {}
 
-	private let _queue = DispatchQueue(label: "app.ryuksign.stdoutcapture")
+	private let _queue = DispatchQueue(label: "app.nullsign.stdoutcapture")
 	private var _pipe: Pipe?
 	private var _savedOut: Int32 = -1
 	private var _savedErr: Int32 = -1

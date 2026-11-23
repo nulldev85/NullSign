@@ -31,7 +31,6 @@ final class AppInstaller: ObservableObject {
 	/// iPhone apps use.
 	private let _isAppleTV: Bool
 	private let _installationMethod = AppInstaller.effectiveInstallationMethod()
-	private let _serverMethod = UserDefaults.standard.integer(forKey: "Feather.serverMethod")
 	private let _useShareSheet = UserDefaults.standard.bool(forKey: "Feather.useShareSheetForArchiving")
 
 	private var _server: ServerInstaller?
@@ -59,10 +58,6 @@ final class AppInstaller: ObservableObject {
 		let isAppleTV = !isSharing && app.platform == .tvOS
 		self._isAppleTV = isAppleTV
 		self.viewModel = InstallerStatusViewModel(isIdevice: isAppleTV || _installationMethod == 1)
-
-		if !isSharing, !isAppleTV, _installationMethod == 0 {
-			_server = try? ServerInstaller(app: app, viewModel: viewModel)
-		}
 	}
 
 	/// iPhone apps installed through the local server and iOS's install prompt.
@@ -422,30 +417,53 @@ final class AppInstaller: ObservableObject {
 		return try await task.value
 	}
 
+	/// Tries each way of reaching iOS, the one picked in Settings first, and
+	/// sends the app through the first that actually answers. A certificate
+	/// that's missing, expired or untrusted, or a manifest site that's down,
+	/// just moves on to the next.
 	private func _serveForOTA(_ packageUrl: URL) async {
-		guard let server = _server else {
-			_finish(.failure(Self.error(.localized("Could not build the installation link, check your connection and try again."))))
+		let routes = InstallRoute.candidates()
+		FileLogger.log("install routes to try: \(routes.map(\.description).joined(separator: ", "))", category: "install")
+
+		var lastFailure: Error?
+		for route in routes {
+			let server: ServerInstaller
+			do {
+				server = try ServerInstaller(app: app, viewModel: viewModel, route: route)
+			} catch {
+				lastFailure = error
+				continue
+			}
+			server.packageUrl = packageUrl
+
+			var failure = server.startupError
+			if failure == nil, route == .semiLocal {
+				viewModel.status = .sendingManifest
+				server.manifestUrl = await ManifestService.resolve(for: app, payload: server.payloadEndpoint)
+				if server.manifestUrl == nil {
+					failure = Self.error(.localized("The install site didn't answer. Check your connection and try again."))
+				}
+			}
+			if failure == nil {
+				failure = await server.selfCheck()
+			}
+
+			if let failure {
+				FileLogger.error("\(route) can't install right now: \(failure.localizedDescription)", category: "install")
+				lastFailure = failure
+				continue
+			}
+
+			_server = server
+			if let id = app.identifier {
+				_installedBefore = InstalledAppState.current(for: id)
+			}
+			FileLogger.log("sending \(app.identifier ?? "?") \(app.version ?? "?") via \(route), installed: \(_installedBefore?.description ?? "none")", category: "install")
+			viewModel.status = .ready
 			return
 		}
 
-		server.packageUrl = packageUrl
-
-		if _serverMethod == 1 {
-			viewModel.status = .sendingManifest
-			server.manifestUrl = await ManifestService.resolve(for: app, payload: server.payloadEndpoint)
-		}
-
-		var failure = server.startupError
-		if failure == nil {
-			failure = await server.selfCheck()
-		}
-
-		if let id = app.identifier {
-			_installedBefore = InstalledAppState.current(for: id)
-		}
-		FileLogger.log("sending \(app.identifier ?? "?") \(app.version ?? "?"), installed: \(_installedBefore?.description ?? "none")", category: "install")
-
-		viewModel.status = failure.map { .broken($0) } ?? .ready
+		viewModel.status = .broken(lastFailure ?? Self.error(.localized("Could not build the installation link, check your connection and try again.")))
 	}
 
 	// MARK: Status
@@ -454,7 +472,7 @@ final class AppInstaller: ObservableObject {
 		switch status {
 		case .ready where _usesServer:
 			_armDeclineWatch()
-			_openInstall(_serverMethod == 0 ? _server?.iTunesLink : _server?.iTunesLinkExternal)
+			_openInstall(_server?.route == .semiLocal ? _server?.iTunesLinkExternal : _server?.iTunesLink)
 		case .sendingManifest where _progressTask == nil:
 			_armDeclineWatch()
 		case .sendingPayload:
