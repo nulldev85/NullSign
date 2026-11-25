@@ -230,3 +230,91 @@ extension LibraryCellView {
 		}
 	}
 }
+
+/// Card for an installed app whose signed IPA was removed from the Library
+/// (for example by Automatic Cleanup).
+struct InstalledRecordCellView: View {
+	let record: InstalledAppRecord
+	var onRemove: () -> Void
+
+	private let _cardShape = RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous)
+
+	var body: some View {
+		HStack(spacing: 12) {
+			Group {
+				if let image = InstalledAppsTracker.shared.iconImage(for: record.bundleID) {
+					Image(uiImage: image)
+						.appIconStyle(size: 56)
+				} else {
+					Image("App_Unknown")
+						.appIconStyle(size: 56)
+				}
+			}
+
+			VStack(alignment: .leading, spacing: 2) {
+				HStack(alignment: .firstTextBaseline, spacing: 6) {
+					Text(record.name)
+						.font(.roundedUI(.headline))
+						.foregroundStyle(.white)
+						.lineLimit(1)
+					if let version = record.versionLabel, !version.isEmpty {
+						Text(version)
+							.font(.roundedUI(.subheadline))
+							.foregroundStyle(NullSignStyle.faint)
+							.lineLimit(1)
+							.layoutPriority(-1)
+					}
+				}
+				Text(record.bundleID)
+					.font(.roundedUI(.subheadline))
+					.foregroundStyle(NullSignStyle.muted)
+					.lineLimit(1)
+					.minimumScaleFactor(0.85)
+				HStack(spacing: 6) {
+					PlatformBadge(platform: record.platform)
+					HStack(spacing: 5) {
+						Circle()
+							.fill(NullSignStyle.success)
+							.frame(width: 6, height: 6)
+						if let expiration = record.certificateExpiration {
+							let label = NullSignValidity.shortLabel(for: expiration)
+							Text(label.text)
+								.font(.roundedUI(.caption))
+								.foregroundStyle(label.tint)
+						} else {
+							Text(.localized("Installed"))
+								.font(.roundedUI(.caption))
+								.foregroundStyle(NullSignStyle.success)
+						}
+					}
+				}
+				.padding(.top, 4)
+			}
+
+			Spacer(minLength: 4)
+
+			if record.platform == .tvOS {
+				Label(.localized("Apple TV"), systemImage: "appletv.fill")
+					.font(.roundedUI(.caption, weight: .bold))
+					.foregroundStyle(NullSignStyle.muted)
+			} else {
+				Button {
+					NBHaptic.tap()
+					UIApplication.openApp(with: record.bundleID)
+				} label: {
+					Text(.localized("Open"))
+				}
+				.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
+			}
+		}
+		.padding(14)
+		.nullSignSurface()
+		.contentShape(_cardShape)
+		.swipeActions(edge: .trailing, allowsFullSwipe: true) {
+			Button(role: .destructive, action: onRemove) {
+				Label(.localized("Remove"), systemImage: "trash")
+			}
+			.tint(NullSignStyle.danger)
+		}
+	}
+}

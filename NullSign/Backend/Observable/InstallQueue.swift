@@ -95,6 +95,7 @@ final class InstallQueue: ObservableObject {
 			}
 		case .success:
 			if let app = installer?.app {
+				InstalledAppsTracker.shared.recordInstall(app)
 				InstallCleanup.stage(app)
 				SelfUpdateManager.shared.installFinished(app)
 			}

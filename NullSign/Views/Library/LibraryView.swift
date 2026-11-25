@@ -21,9 +21,9 @@ struct LibraryView: View {
     @ObservedObject private var _sourcesViewModel = SourcesViewModel.shared
     @ObservedObject private var _selfUpdate = SelfUpdateManager.shared
     @ObservedObject private var _installQueue = InstallQueue.shared
+    @ObservedObject private var _installedTracker = InstalledAppsTracker.shared
     @Environment(\.scenePhase) private var _scenePhase
     @State private var _selfUpdateNotes: SelfUpdateRelease?
-    @State private var _installedIDs: Set<String> = []
     @AppStorage("RyukSign.libraryShowsUpdates") private var _showsUpdates = true
     @Environment(\.accessibilityReduceMotion) private var _reduceMotion
     @State private var _updateRoute: UpdateRoute?
@@ -81,10 +81,18 @@ struct LibraryView: View {
         let all: [AppInfoPresentable] = _signedApps.map { $0 as AppInfoPresentable }
             + _importedApps.map { $0 as AppInfoPresentable }
         return all.compactMap { app in
-            guard let id = app.identifier, _installedIDs.contains(id) else { return nil }
+            guard let id = app.identifier, _installedTracker.isInstalled(id) else { return nil }
             guard seen.insert(id).inserted else { return nil }
             guard _searchText.isEmpty || (app.name?.localizedCaseInsensitiveContains(_searchText) ?? false) else { return nil }
             return AnyApp(base: app)
+        }
+    }
+
+    private var filteredStandaloneInstalledRecords: [InstalledAppRecord] {
+        let libraryIDs = Set(_signedApps.compactMap(\.identifier) + _importedApps.compactMap(\.identifier))
+        return _installedTracker.records.filter { record in
+            guard !libraryIDs.contains(record.bundleID) else { return false }
+            return _searchText.isEmpty || record.name.localizedCaseInsensitiveContains(_searchText)
         }
     }
 
@@ -93,9 +101,12 @@ struct LibraryView: View {
         let all: [AppInfoPresentable] = _signedApps.map { $0 as AppInfoPresentable }
             + _importedApps.map { $0 as AppInfoPresentable }
         for app in all {
-            if let id = app.identifier, _installedIDs.contains(id) {
+            if let id = app.identifier, _installedTracker.isInstalled(id) {
                 seen.insert(id)
             }
+        }
+        for record in _installedTracker.records {
+            seen.insert(record.bundleID)
         }
         return seen.count
     }
@@ -107,19 +118,12 @@ struct LibraryView: View {
     }
 
     private func _isInstalled(_ app: AppInfoPresentable) -> Bool {
-        app.identifier.map { _installedIDs.contains($0) } ?? false
+        _installedTracker.isInstalled(app.identifier)
     }
 
-    private func _refreshInstalledIDs() {
-        let ids = Array(Set(_signedApps.compactMap(\.identifier) + _importedApps.compactMap(\.identifier)))
-        Task.detached(priority: .utility) {
-            let found = Set(ids.filter { InstalledAppState.current(for: $0) != nil })
-            await MainActor.run {
-                if _installedIDs != found {
-                    _installedIDs = found
-                }
-            }
-        }
+    private func _refreshInstalledApps() {
+        let ids = _signedApps.compactMap(\.identifier) + _importedApps.compactMap(\.identifier)
+        _installedTracker.refresh(libraryBundleIDs: ids)
     }
 
     private func _matches(_ app: AppInfoPresentable) -> Bool {
@@ -140,7 +144,7 @@ struct LibraryView: View {
     }
 
     private var _hasApps: Bool {
-        !_signedApps.isEmpty || !_importedApps.isEmpty
+        !_signedApps.isEmpty || !_importedApps.isEmpty || !_installedTracker.records.isEmpty
     }
 
     private var _isEditing: Bool {
@@ -241,14 +245,31 @@ struct LibraryView: View {
                 .onChange(of: _sourcesViewModel.isFinished) { finished in
                     if finished { _isCheckingForUpdates = false }
                 }
+                .onAppear {
+                    _refreshInstalledApps()
+                }
                 .task(id: _installedRefreshKey) {
-                    _refreshInstalledIDs()
+                    _refreshInstalledApps()
                 }
                 .onChange(of: _scenePhase) { phase in
-                    if phase == .active { _refreshInstalledIDs() }
+                    if phase == .active { _refreshInstalledApps() }
+                }
+                .onChange(of: _selectedScope) { scope in
+                    if scope == .installed { _refreshInstalledApps() }
                 }
                 .onChange(of: _installQueue.apps.count) { _ in
-                    _refreshInstalledIDs()
+                    _refreshInstalledApps()
+                }
+                .onChange(of: _installQueue.index) { _ in
+                    _refreshInstalledApps()
+                }
+                .onChange(of: _installQueue.isFinished) { finished in
+                    if finished {
+                        _refreshInstalledApps()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            _refreshInstalledApps()
+                        }
+                    }
                 }
                 .alert(
                     deleteDialogTitle,
@@ -329,7 +350,7 @@ struct LibraryView: View {
     }
 
     private var _showsInstalled: Bool {
-        _selectedScope == .installed && !filteredInstalledApps.isEmpty
+        _selectedScope == .installed && (!filteredInstalledApps.isEmpty || !filteredStandaloneInstalledRecords.isEmpty)
     }
 
     private var _showsSigned: Bool {
@@ -344,9 +365,24 @@ struct LibraryView: View {
     @ViewBuilder
     private var appsListContent: some View {
         if _showsInstalled {
-            _sectionLabel(.localized("Installed"), apps: filteredInstalledApps.map(\.base), systemImage: "app.badge.checkmark")
+            let totalInstalled = filteredInstalledApps.count + filteredStandaloneInstalledRecords.count
+            NullSignSectionLabel(
+                title: .localized("Installed"),
+                count: totalInstalled,
+                prominent: true,
+                systemImage: "app.badge.checkmark"
+            )
+            .nullSignListRow(top: 20, bottom: 8, horizontal: 24)
+            .moveDisabled(true)
+
             ForEach(filteredInstalledApps) { entry in
                 _cell(for: entry.base, prefersOpenAction: true)
+            }
+            ForEach(filteredStandaloneInstalledRecords) { record in
+                InstalledRecordCellView(record: record) {
+                    _installedTracker.removeRecord(bundleID: record.bundleID)
+                }
+                .nullSignListRow(top: 5, bottom: 5)
             }
         }
 
