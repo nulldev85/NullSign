@@ -15,8 +15,26 @@ struct InstallCardView: View {
 	var upcoming: [AnyApp] = []
 	var onCancel: () -> Void
 
+	private var _ambientGlow: Color {
+		if installer.viewModel.isFailed { return NullSignStyle.danger }
+		if installer.viewModel.isCompleted { return NullSignStyle.success }
+		return NullSignStyle.accent
+	}
+
 	var body: some View {
+		let shape = RoundedRectangle(cornerRadius: NBRadius.large, style: .continuous)
+
 		ZStack {
+			RadialGradient(
+				colors: [_ambientGlow.opacity(0.18), _ambientGlow.opacity(0)],
+				center: .center,
+				startRadius: 8,
+				endRadius: 110
+			)
+			.allowsHitTesting(false)
+			.animation(.easeInOut(duration: 0.35), value: installer.viewModel.isCompleted)
+			.animation(.easeInOut(duration: 0.35), value: installer.viewModel.isFailed)
+
 			InstallProgressView(app: installer.app, viewModel: installer.viewModel)
 			InstallStatusView(
 				app: installer.app,
@@ -27,8 +45,18 @@ struct InstallCardView: View {
 			)
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-		.background(NullSignStyle.groupedSurface)
-		.cornerRadius(NBRadius.large)
+		.background(NullSignStyle.groupedSurface, in: shape)
+		.overlay {
+			shape.strokeBorder(
+				LinearGradient(
+					colors: [Color.white.opacity(0.12), Color.white.opacity(0.03)],
+					startPoint: .top,
+					endPoint: .bottom
+				),
+				lineWidth: 1
+			)
+		}
+		.clipShape(shape)
 		.padding([.top, .horizontal])
 		.padding(.bottom, 36)
 		.ignoresSafeArea(.container, edges: .bottom)
@@ -150,9 +178,9 @@ private struct InstallStatusView: View {
 				Button {
 					UIApplication.openApp(with: app.identifier ?? "")
 				} label: {
-					NBButton("Open", systemImage: "", style: .text)
-						.foregroundStyle(NullSignStyle.accent)
+					Text(.localized("Open"))
 				}
+				.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
 				.padding()
 				.compatTransition()
 			}

@@ -20,7 +20,10 @@ struct LibraryView: View {
     @ObservedObject private var _updateChecker = AppUpdateChecker.shared
     @ObservedObject private var _sourcesViewModel = SourcesViewModel.shared
     @ObservedObject private var _selfUpdate = SelfUpdateManager.shared
+    @ObservedObject private var _installQueue = InstallQueue.shared
+    @Environment(\.scenePhase) private var _scenePhase
     @State private var _selfUpdateNotes: SelfUpdateRelease?
+    @State private var _installedIDs: Set<String> = []
     @AppStorage("RyukSign.libraryShowsUpdates") private var _showsUpdates = true
     @Environment(\.accessibilityReduceMotion) private var _reduceMotion
     @State private var _updateRoute: UpdateRoute?
@@ -73,6 +76,52 @@ struct LibraryView: View {
         _importedApps.filter(_matches)
     }
 
+    private var filteredInstalledApps: [AnyApp] {
+        var seen: Set<String> = []
+        let all: [AppInfoPresentable] = _signedApps.map { $0 as AppInfoPresentable }
+            + _importedApps.map { $0 as AppInfoPresentable }
+        return all.compactMap { app in
+            guard let id = app.identifier, _installedIDs.contains(id) else { return nil }
+            guard seen.insert(id).inserted else { return nil }
+            guard _searchText.isEmpty || (app.name?.localizedCaseInsensitiveContains(_searchText) ?? false) else { return nil }
+            return AnyApp(base: app)
+        }
+    }
+
+    private var _installedCount: Int {
+        var seen: Set<String> = []
+        let all: [AppInfoPresentable] = _signedApps.map { $0 as AppInfoPresentable }
+            + _importedApps.map { $0 as AppInfoPresentable }
+        for app in all {
+            if let id = app.identifier, _installedIDs.contains(id) {
+                seen.insert(id)
+            }
+        }
+        return seen.count
+    }
+
+    private var _installedRefreshKey: String {
+        (_signedApps.compactMap(\.identifier) + _importedApps.compactMap(\.identifier))
+            .sorted()
+            .joined(separator: "\n")
+    }
+
+    private func _isInstalled(_ app: AppInfoPresentable) -> Bool {
+        app.identifier.map { _installedIDs.contains($0) } ?? false
+    }
+
+    private func _refreshInstalledIDs() {
+        let ids = Array(Set(_signedApps.compactMap(\.identifier) + _importedApps.compactMap(\.identifier)))
+        Task.detached(priority: .utility) {
+            let found = Set(ids.filter { InstalledAppState.current(for: $0) != nil })
+            await MainActor.run {
+                if _installedIDs != found {
+                    _installedIDs = found
+                }
+            }
+        }
+    }
+
     private func _matches(_ app: AppInfoPresentable) -> Bool {
         if _selectedScope == .updates, _update(for: app) == nil { return false }
         return _searchText.isEmpty || (app.name?.localizedCaseInsensitiveContains(_searchText) ?? false)
@@ -83,11 +132,11 @@ struct LibraryView: View {
     }
 
     private var shouldShowSignedSection: Bool {
-        _selectedScope != .imported
+        _selectedScope != .imported && _selectedScope != .installed
     }
 
     private var shouldShowImportedSection: Bool {
-        _selectedScope != .signed
+        _selectedScope != .signed && _selectedScope != .installed
     }
 
     private var _hasApps: Bool {
@@ -192,6 +241,15 @@ struct LibraryView: View {
                 .onChange(of: _sourcesViewModel.isFinished) { finished in
                     if finished { _isCheckingForUpdates = false }
                 }
+                .task(id: _installedRefreshKey) {
+                    _refreshInstalledIDs()
+                }
+                .onChange(of: _scenePhase) { phase in
+                    if phase == .active { _refreshInstalledIDs() }
+                }
+                .onChange(of: _installQueue.apps.count) { _ in
+                    _refreshInstalledIDs()
+                }
                 .alert(
                     deleteDialogTitle,
                     isPresented: $_showDeleteConfirmation
@@ -242,7 +300,7 @@ struct LibraryView: View {
 
                     appsListContent
 
-                    if !_showsSigned && !_showsImported {
+                    if !_showsInstalled && !_showsSigned && !_showsImported {
                         _noResults
                             .nullSignListRow(top: 28, bottom: 28)
                     }
@@ -270,6 +328,10 @@ struct LibraryView: View {
         }
     }
 
+    private var _showsInstalled: Bool {
+        _selectedScope == .installed && !filteredInstalledApps.isEmpty
+    }
+
     private var _showsSigned: Bool {
         !filteredSignedApps.isEmpty && shouldShowSignedSection
     }
@@ -281,6 +343,13 @@ struct LibraryView: View {
     // MARK: Apps List Content
     @ViewBuilder
     private var appsListContent: some View {
+        if _showsInstalled {
+            _sectionLabel(.localized("Installed"), apps: filteredInstalledApps.map(\.base), systemImage: "app.badge.checkmark")
+            ForEach(filteredInstalledApps) { entry in
+                _cell(for: entry.base, prefersOpenAction: true)
+            }
+        }
+
         if _showsSigned {
             _sectionLabel(.localized("Signed"), apps: filteredSignedApps.map { $0 as AppInfoPresentable }, systemImage: "checkmark.seal")
             ForEach(filteredSignedApps, id: \.uuid) { app in
@@ -315,13 +384,15 @@ struct LibraryView: View {
         .moveDisabled(true)
     }
 
-    private func _cell(for app: AppInfoPresentable) -> some View {
+    private func _cell(for app: AppInfoPresentable, prefersOpenAction: Bool = false) -> some View {
         LibraryCellView(
             app: app,
             selectedInfoAppPresenting: $_selectedInfoAppPresenting,
             selectedSigningAppPresenting: $_selectedSigningAppPresenting,
             selectedAppUUIDs: $_selectedAppUUIDs,
             isHighlighted: app.uuid == tabSelection.highlightedAppUUID,
+            isInstalled: _isInstalled(app),
+            prefersOpenAction: prefersOpenAction,
             update: _showsUpdates || _selectedScope == .updates ? _update(for: app) : nil,
             onUpdate: _startUpdate,
             onSelectMore: { _beginSelection(with: app) }
@@ -348,6 +419,7 @@ struct LibraryView: View {
                 count: { scope in
                     switch scope {
                     case .all: return nil
+                    case .installed: return _installedCount
                     case .signed: return _signedApps.count
                     case .imported: return _importedApps.count
                     case .updates: return _updateCount
@@ -447,7 +519,7 @@ struct LibraryView: View {
             )
         } else {
             VStack(spacing: 8) {
-                Text(_searchText.isEmpty ? "Nothing here yet" : "No Results")
+                Text(_searchText.isEmpty ? (_selectedScope == .installed ? "No installed apps yet" : "Nothing here yet") : "No Results")
                     .font(.roundedUI(.headline))
                 if !_searchText.isEmpty {
                     Text("No apps match “\(_searchText)”.")
@@ -679,6 +751,7 @@ extension LibraryView {
 extension LibraryView {
     enum Scope: CaseIterable {
         case all
+        case installed
         case signed
         case imported
         case updates
@@ -686,6 +759,7 @@ extension LibraryView {
         var displayName: String {
             switch self {
             case .all: return .localized("All")
+            case .installed: return .localized("Installed")
             case .signed: return .localized("Signed")
             case .imported: return .localized("Imported")
             case .updates: return .localized("Updates")
@@ -695,6 +769,7 @@ extension LibraryView {
         var systemImage: String {
             switch self {
             case .all: "square.grid.2x2"
+            case .installed: "app.badge.checkmark"
             case .signed: "signature"
             case .imported: "square.and.arrow.down"
             case .updates: "arrow.down.circle"

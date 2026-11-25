@@ -58,6 +58,16 @@ struct NullSignSurfaceModifier: ViewModifier {
 		let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 		return content
 			.background(fill, in: shape)
+			.overlay {
+				shape.strokeBorder(
+					LinearGradient(
+						colors: [Color.white.opacity(0.11), Color.white.opacity(0.03)],
+						startPoint: .top,
+						endPoint: .bottom
+					),
+					lineWidth: 1
+				)
+			}
 			.clipShape(shape)
 	}
 }
@@ -190,6 +200,7 @@ struct NullSignRing: View {
 				.trim(from: 0, to: clamped)
 				.stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
 				.rotationEffect(.degrees(-90))
+				.shadow(color: tint.opacity(0.28), radius: 5, y: 0)
 		}
 		.padding(lineWidth / 2)
 		.frame(width: size, height: size)
@@ -259,11 +270,13 @@ struct NullSignSecondaryButtonStyle: ButtonStyle {
 	}
 }
 
-/// For cards that act as buttons: a plain highlight while pressed.
+/// For cards that act as buttons: a tactile scale and highlight while pressed.
 struct NullSignPressableStyle: ButtonStyle {
 	func makeBody(configuration: Configuration) -> some View {
 		configuration.label
-			.opacity(configuration.isPressed ? 0.7 : 1)
+			.scaleEffect(configuration.isPressed ? 0.985 : 1)
+			.opacity(configuration.isPressed ? 0.85 : 1)
+			.animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
 	}
 }
 
@@ -292,9 +305,19 @@ struct NullSignSearchField: View {
 				.accessibilityLabel("Clear search")
 			}
 		}
-		.padding(.horizontal, 12)
+		.padding(.horizontal, 14)
 		.frame(minHeight: 46)
 		.background(NullSignStyle.groupedSurface, in: Capsule())
+		.overlay {
+			Capsule().strokeBorder(
+				LinearGradient(
+					colors: [Color.white.opacity(0.10), Color.white.opacity(0.03)],
+					startPoint: .top,
+					endPoint: .bottom
+				),
+				lineWidth: 1
+			)
+		}
 	}
 }
 
@@ -306,14 +329,31 @@ struct NullSignSegmentedControl<Value: Hashable>: View {
 	@Namespace private var _namespace
 	@Environment(\.accessibilityReduceMotion) private var _reduceMotion
 
+	private var _isScrollable: Bool { options.count > 4 }
+
 	var body: some View {
-		HStack(spacing: 0) {
+		Group {
+			if _isScrollable {
+				ScrollView(.horizontal, showsIndicators: false) {
+					_segments
+				}
+			} else {
+				_segments
+			}
+		}
+		.padding(4)
+		.background(NullSignStyle.accent.opacity(0.08), in: Capsule())
+		.overlay(Capsule().strokeBorder(NullSignStyle.accent.opacity(0.45), lineWidth: 1))
+	}
+
+	private var _segments: some View {
+		HStack(spacing: _isScrollable ? 2 : 0) {
 			ForEach(options, id: \.self) { option in
 				let isSelected = option == selection
 				Button {
 					guard !isSelected else { return }
 					UISelectionFeedbackGenerator().selectionChanged()
-					withAnimation(_reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+					withAnimation(_reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
 						selection = option
 					}
 				} label: {
@@ -322,13 +362,16 @@ struct NullSignSegmentedControl<Value: Hashable>: View {
 							.foregroundStyle(isSelected ? Color.white : NullSignStyle.accent)
 						if let value = count?(option) {
 							Text(verbatim: "\(value)")
-								.foregroundStyle(isSelected ? Color.white : NullSignStyle.accent)
+								.foregroundStyle(isSelected ? Color.white.opacity(0.9) : NullSignStyle.accent.opacity(0.85))
+								.monospacedDigit()
+								.contentTransition(.numericText())
 						}
 					}
 					.font(.roundedUI(.subheadline, weight: .bold))
 					.lineLimit(1)
 					.minimumScaleFactor(0.8)
-					.frame(maxWidth: .infinity)
+					.padding(.horizontal, _isScrollable ? 14 : 6)
+					.frame(maxWidth: _isScrollable ? nil : .infinity)
 					.frame(minHeight: 36)
 					.background {
 						if isSelected {
@@ -343,9 +386,6 @@ struct NullSignSegmentedControl<Value: Hashable>: View {
 				.accessibilityAddTraits(isSelected ? .isSelected : [])
 			}
 		}
-		.padding(4)
-		.background(NullSignStyle.accent.opacity(0.08), in: Capsule())
-		.overlay(Capsule().strokeBorder(NullSignStyle.accent.opacity(0.45), lineWidth: 1))
 	}
 }
 
@@ -570,6 +610,16 @@ struct NullSignIdentityCard: View {
 
 		return HStack(spacing: 14) {
 			ZStack {
+				Circle()
+					.fill(
+						RadialGradient(
+							colors: [validity.tint.opacity(0.16), validity.tint.opacity(0)],
+							center: .center,
+							startRadius: 8,
+							endRadius: 34
+						)
+					)
+					.frame(width: 66, height: 66)
 				NullSignRing(
 					progress: validity.progress,
 					size: 58,
@@ -580,6 +630,7 @@ struct NullSignIdentityCard: View {
 					Text(validity.value)
 						.font(.roundedUI(size: 17, weight: .heavy))
 						.monospacedDigit()
+						.contentTransition(.numericText())
 						.minimumScaleFactor(0.6)
 						.lineLimit(1)
 					if !validity.unit.isEmpty {
@@ -658,7 +709,21 @@ struct NullSignSigningHeader<IconMenu: View>: View {
 
 	var body: some View {
 		VStack(spacing: 12) {
-			iconMenu
+			ZStack {
+				Circle()
+					.fill(
+						RadialGradient(
+							colors: [NullSignStyle.accent.opacity(0.18), NullSignStyle.accent.opacity(0)],
+							center: .center,
+							startRadius: 10,
+							endRadius: 68
+						)
+					)
+					.frame(width: 132, height: 132)
+					.allowsHitTesting(false)
+				iconMenu
+					.shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+			}
 
 			VStack(spacing: 4) {
 				Text(app.name ?? "Unknown App")
