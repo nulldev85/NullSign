@@ -20,6 +20,8 @@ struct LibraryCellView: View {
 	@Binding var selectedSigningAppPresenting: AnyApp?
 	@Binding var selectedAppUUIDs: Set<String>
 	var isHighlighted: Bool = false
+	var isInstalled: Bool = false
+	var prefersOpenAction: Bool = false
 	var update: AppUpdate?
 	var onUpdate: ((AppUpdate) -> Void)?
 	var onSelectMore: (() -> Void)?
@@ -160,22 +162,33 @@ extension LibraryCellView {
 				.foregroundStyle(NullSignStyle.accent)
 				.lineLimit(1)
 		} else if app.isSigned {
-			if let certificate = Storage.shared.getCertificate(from: app) {
-				if certificate.revoked {
-					Text(.localized("Revoked"))
-						.font(.roundedUI(.caption, weight: .regular))
-						.foregroundStyle(NullSignStyle.danger)
-				} else if let expiration = certificate.expiration {
-					let label = NullSignValidity.shortLabel(for: expiration)
-					Text(label.text)
+			HStack(spacing: 5) {
+				if isInstalled {
+					Circle()
+						.fill(NullSignStyle.success)
+						.frame(width: 6, height: 6)
+				}
+				if let certificate = Storage.shared.getCertificate(from: app) {
+					if certificate.revoked {
+						Text(.localized("Revoked"))
+							.font(.roundedUI(.caption, weight: .regular))
+							.foregroundStyle(NullSignStyle.danger)
+					} else if let expiration = certificate.expiration {
+						let label = NullSignValidity.shortLabel(for: expiration)
+						Text(label.text)
+							.font(.roundedUI(.caption))
+							.foregroundStyle(label.tint)
+					}
+				} else if isInstalled {
+					Text(.localized("Installed"))
 						.font(.roundedUI(.caption))
-						.foregroundStyle(label.tint)
+						.foregroundStyle(NullSignStyle.success)
 				}
 			}
 		} else {
-			Text(.localized("Not signed"))
+			Text(isInstalled ? .localized("Installed") : .localized("Not signed"))
 				.font(.roundedUI(.caption))
-				.foregroundStyle(NullSignStyle.faint)
+				.foregroundStyle(isInstalled ? NullSignStyle.success : NullSignStyle.faint)
 		}
 	}
 
@@ -187,6 +200,14 @@ extension LibraryCellView {
 				onUpdate(update)
 			} label: {
 				Text(.localized("Update"))
+			}
+			.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
+		} else if prefersOpenAction, isInstalled, app.platform != .tvOS, let bundleID = app.identifier {
+			Button {
+				NBHaptic.tap()
+				UIApplication.openApp(with: bundleID)
+			} label: {
+				Text(.localized("Open"))
 			}
 			.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
 		} else if app.isSigned {

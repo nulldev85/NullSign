@@ -31,7 +31,7 @@ extension Image {
 			)
 			.overlay {
 				RoundedRectangle(cornerRadius: radius, style: .continuous)
-					.strokeBorder(Color.primary.opacity(0.15), lineWidth: lineWidth)
+					.strokeBorder(Color.white.opacity(0.12), lineWidth: lineWidth)
 			}
 			.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
 	}
