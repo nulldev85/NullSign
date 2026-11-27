@@ -64,6 +64,19 @@ struct SourcesSettingsView: View {
 						}
 					}
 					.buttonStyle(.plain)
+				} else if _notifyForUpdates {
+					Button {
+						_updateNotifier.sendTestNotification()
+					} label: {
+						HStack(spacing: 10) {
+							Image(systemName: "bell.badge.fill")
+								.foregroundStyle(NullSignStyle.accent)
+							Text(.localized("Send Test Notification"))
+								.font(.roundedUI(.subheadline, weight: .semibold))
+								.foregroundStyle(NullSignStyle.accent)
+						}
+					}
+					.buttonStyle(.plain)
 				}
 				NavigationLink(destination: IgnoredUpdatesView()) {
 					Text(.localized("Ignored Updates"))

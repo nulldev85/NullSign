@@ -58,15 +58,42 @@ final class UpdateNotifier: ObservableObject {
 
 	func handleToggleChanged(enabled: Bool) {
 		if enabled {
-			// Seed currently visible updates so flipping the switch on doesn't
-			// immediately fire alerts for updates you already saw.
-			_seedCurrentUpdates()
+			_notifiedVersions.removeAll()
+			_persistNotifiedVersions()
 			Task {
-				_ = await requestPermissionIfNeeded()
+				let granted = await requestPermissionIfNeeded()
 				scheduleBackgroundRefreshIfEnabled()
+				if granted {
+					_evaluatePendingUpdates()
+				}
 			}
 		} else {
 			BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundRefreshID)
+		}
+	}
+
+	func sendTestNotification() {
+		Task {
+			let granted = await requestPermissionIfNeeded()
+			guard granted else { return }
+
+			let center = UNUserNotificationCenter.current()
+			if center.delegate == nil {
+				center.delegate = DownloadManager.shared
+			}
+
+			let content = UNMutableNotificationContent()
+			content.title = String.localized("Update Notifications Enabled")
+			content.body = String.localized("You'll get notified here when newer versions of your apps show up.")
+			content.sound = .default
+			content.userInfo = [Self.actionKey: Self.openUpdatesAction]
+
+			let request = UNNotificationRequest(
+				identifier: "nullsign.updates.test.\(UUID().uuidString)",
+				content: content,
+				trigger: nil
+			)
+			try? await center.add(request)
 		}
 	}
 
@@ -166,6 +193,11 @@ final class UpdateNotifier: ObservableObject {
 	}
 
 	private func _postNotification(for items: [(key: String, name: String, version: String)]) {
+		let center = UNUserNotificationCenter.current()
+		if center.delegate == nil {
+			center.delegate = DownloadManager.shared
+		}
+
 		let content = UNMutableNotificationContent()
 		content.sound = .default
 		content.userInfo = [Self.actionKey: Self.openUpdatesAction]
@@ -189,7 +221,7 @@ final class UpdateNotifier: ObservableObject {
 			content: content,
 			trigger: nil
 		)
-		UNUserNotificationCenter.current().add(request)
+		center.add(request)
 	}
 
 	private func _persistNotifiedVersions() {

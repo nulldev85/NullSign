@@ -431,7 +431,12 @@ struct LibraryView: View {
             prefersOpenAction: prefersOpenAction,
             update: _showsUpdates || _selectedScope == .updates ? _update(for: app) : nil,
             onUpdate: _startUpdate,
-            onSelectMore: { _beginSelection(with: app) }
+            onSelectMore: { _beginSelection(with: app) },
+            onRemoveFromInstalled: prefersOpenAction ? {
+                if let bundleID = app.identifier {
+                    _installedTracker.dismiss(bundleID: bundleID)
+                }
+            } : nil
         )
         .compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
         .id(app.uuid)

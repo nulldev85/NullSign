@@ -226,7 +226,15 @@ class DownloadManager: NSObject, ObservableObject {
 		backgroundTaskManager?.stop()
 		backgroundTaskManager = nil
 
-		UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+		let center = UNUserNotificationCenter.current()
+		center.getDeliveredNotifications { delivered in
+			let downloadIDs = delivered
+				.map(\.request.identifier)
+				.filter { !$0.hasPrefix("nullsign.updates.") }
+			if !downloadIDs.isEmpty {
+				center.removeDeliveredNotifications(withIdentifiers: downloadIDs)
+			}
+		}
 
 		let hasActiveDownloads = downloads.contains { download in
 			(download.isActive && !download.isPaused) ||

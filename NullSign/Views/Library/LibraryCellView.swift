@@ -25,6 +25,7 @@ struct LibraryCellView: View {
 	var update: AppUpdate?
 	var onUpdate: ((AppUpdate) -> Void)?
 	var onSelectMore: (() -> Void)?
+	var onRemoveFromInstalled: (() -> Void)?
 
 	private let _cardShape = RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous)
 
@@ -108,12 +109,21 @@ struct LibraryCellView: View {
 		}
 		.swipeActions(edge: .trailing, allowsFullSwipe: true) {
 			if !isEditing {
-				Button(role: .destructive) {
-					Storage.shared.deleteApp(for: app)
-				} label: {
-					Label(.localized("Delete"), systemImage: "trash")
+				if let onRemoveFromInstalled {
+					Button(role: .destructive) {
+						onRemoveFromInstalled()
+					} label: {
+						Label(.localized("Remove"), systemImage: "trash")
+					}
+					.tint(NullSignStyle.danger)
+				} else {
+					Button(role: .destructive) {
+						Storage.shared.deleteApp(for: app)
+					} label: {
+						Label(.localized("Delete"), systemImage: "trash")
+					}
+					.tint(NullSignStyle.danger)
 				}
-				.tint(NullSignStyle.danger)
 			}
 		}
 		.contextMenu {

@@ -30,6 +30,8 @@ final class InstalledAppsTracker: ObservableObject {
 	@Published private(set) var records: [InstalledAppRecord] = []
 
 	private static let _recordsKey = "NullSign.installedAppRecords.v1"
+	private static let _dismissedKey = "NullSign.dismissedInstalledIDs.v1"
+	private var _dismissedBundleIDs: Set<String> = []
 	private var _iconCache: [String: UIImage] = [:]
 	private var _refreshGeneration = 0
 
@@ -38,15 +40,18 @@ final class InstalledAppsTracker: ObservableObject {
 	}
 
 	private init() {
+		if let dismissed = UserDefaults.standard.stringArray(forKey: Self._dismissedKey) {
+			_dismissedBundleIDs = Set(dismissed)
+		}
 		if let data = UserDefaults.standard.data(forKey: Self._recordsKey),
 		   let saved = try? JSONDecoder().decode([InstalledAppRecord].self, from: data) {
-			records = saved
-			installedBundleIDs = Set(saved.map(\.bundleID))
+			records = saved.filter { !_dismissedBundleIDs.contains($0.bundleID) }
+			installedBundleIDs = Set(records.map(\.bundleID))
 		}
 	}
 
 	func isInstalled(_ bundleID: String?) -> Bool {
-		guard let bundleID, !bundleID.isEmpty else { return false }
+		guard let bundleID, !bundleID.isEmpty, !_dismissedBundleIDs.contains(bundleID) else { return false }
 		return installedBundleIDs.contains(bundleID)
 	}
 
@@ -54,6 +59,10 @@ final class InstalledAppsTracker: ObservableObject {
 	/// immediately without waiting for LaunchServices placeholder lag.
 	func recordInstall(_ app: AppInfoPresentable) {
 		guard let bundleID = app.identifier, !bundleID.isEmpty else { return }
+
+		if _dismissedBundleIDs.remove(bundleID) != nil {
+			_persistDismissed()
+		}
 
 		let cert = Storage.shared.getCertificate(from: app)
 		let record = InstalledAppRecord(
@@ -75,12 +84,21 @@ final class InstalledAppsTracker: ObservableObject {
 		}
 	}
 
-	func removeRecord(bundleID: String) {
+	/// Removes an app from the Installed tab on the first swipe and keeps it
+	/// hidden until NullSign installs it again.
+	func dismiss(bundleID: String) {
+		guard !bundleID.isEmpty else { return }
+		_dismissedBundleIDs.insert(bundleID)
 		records.removeAll { $0.bundleID == bundleID }
 		installedBundleIDs.remove(bundleID)
 		_iconCache.removeValue(forKey: bundleID)
 		try? FileManager.default.removeItem(at: _iconURL(for: bundleID))
 		_persistRecords()
+		_persistDismissed()
+	}
+
+	func removeRecord(bundleID: String) {
+		dismiss(bundleID: bundleID)
 	}
 
 	func iconImage(for bundleID: String) -> UIImage? {
@@ -100,7 +118,9 @@ final class InstalledAppsTracker: ObservableObject {
 		_refreshGeneration += 1
 		let generation = _refreshGeneration
 		let currentRecords = records
-		let candidateIDs = Array(Set(libraryBundleIDs + currentRecords.map(\.bundleID))).filter { !$0.isEmpty }
+		let dismissed = _dismissedBundleIDs
+		let candidateIDs = Array(Set(libraryBundleIDs + currentRecords.map(\.bundleID)))
+			.filter { !$0.isEmpty && !dismissed.contains($0) }
 
 		Task.detached(priority: .utility) {
 			let now = Date()
@@ -166,6 +186,10 @@ final class InstalledAppsTracker: ObservableObject {
 		if let data = try? JSONEncoder().encode(records) {
 			UserDefaults.standard.set(data, forKey: Self._recordsKey)
 		}
+	}
+
+	private func _persistDismissed() {
+		UserDefaults.standard.set(Array(_dismissedBundleIDs), forKey: Self._dismissedKey)
 	}
 
 	private func _iconURL(for bundleID: String) -> URL {
