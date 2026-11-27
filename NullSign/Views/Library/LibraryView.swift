@@ -445,11 +445,19 @@ struct LibraryView: View {
     }
 
     // MARK: Tools
+    private var _visibleScopes: [Scope] {
+        var scopes: [Scope] = [.all, .installed, .signed, .imported]
+        if _updateCount > 0 || _selectedScope == .updates {
+            scopes.append(.updates)
+        }
+        return scopes
+    }
+
     private var _libraryTools: some View {
         VStack(spacing: 10) {
             NullSignSearchField(prompt: .localized("Search"), text: $_searchText)
             NullSignSegmentedControl(
-                options: Scope.allCases,
+                options: _visibleScopes,
                 selection: $_selectedScope,
                 title: \.displayName,
                 count: { scope in

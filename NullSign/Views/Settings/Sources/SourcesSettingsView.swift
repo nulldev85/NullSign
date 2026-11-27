@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 import NimbleViews
 
 struct SourcesSettingsView: View {
@@ -20,6 +21,9 @@ struct SourcesSettingsView: View {
 	@AppStorage(AppUpdateChecker.groupKey) private var _groupsByApp = true
 	@AppStorage(AppUpdateChecker.updateAllKey) private var _showsUpdateAll = true
 	@AppStorage(AppUpdateChecker.launchCheckKey) private var _checksOnLaunch = true
+	@AppStorage(UpdateNotifier.enabledKey) private var _notifyForUpdates = false
+	@ObservedObject private var _updateNotifier = UpdateNotifier.shared
+	@Environment(\.scenePhase) private var _scenePhase
 
 	@State private var _cacheSize: Int64 = 0
 
@@ -40,11 +44,32 @@ struct SourcesSettingsView: View {
 				Toggle(.localized("Show Update All"), isOn: $_showsUpdateAll)
 				Toggle(.localized("Show in Library"), isOn: $_libraryShowsUpdates)
 				Toggle(.localized("Check on Launch"), isOn: $_checksOnLaunch)
+				Toggle(.localized("Notify for Updates"), isOn: $_notifyForUpdates)
+				if _notifyForUpdates && _updateNotifier.authorizationStatus == .denied {
+					Button {
+						if let url = URL(string: UIApplication.openSettingsURLString) {
+							UIApplication.shared.open(url)
+						}
+					} label: {
+						HStack(spacing: 10) {
+							Image(systemName: "bell.slash.fill")
+								.foregroundStyle(NullSignStyle.warning)
+							Text(.localized("Notifications are off in iOS Settings"))
+								.font(.roundedUI(.subheadline))
+								.foregroundStyle(NullSignStyle.muted)
+							Spacer()
+							Text(.localized("Open"))
+								.font(.roundedUI(.subheadline, weight: .bold))
+								.foregroundStyle(NullSignStyle.accent)
+						}
+					}
+					.buttonStyle(.plain)
+				}
 				NavigationLink(destination: IgnoredUpdatesView()) {
 					Text(.localized("Ignored Updates"))
 				}
 			} footer: {
-				Text(.localized("Pinned sources and apps found in only one source update right away. Check on Launch loads your sources at startup, following the cache setting."))
+				Text(.localized("Pinned sources and apps found in only one source update right away. Check on Launch loads your sources at startup, and Notify for Updates alerts you when new versions arrive."))
 			}
 
 			NBSection(.localized("Cache")) {
@@ -77,6 +102,17 @@ struct SourcesSettingsView: View {
 		.task(id: _cacheEnabled) {
 			if !_cacheEnabled { SourceCache.clear() }
 			_cacheSize = await Task.detached { SourceCache.size() }.value
+		}
+		.onAppear {
+			_updateNotifier.refreshAuthorizationStatus()
+		}
+		.onChange(of: _scenePhase) { phase in
+			if phase == .active {
+				_updateNotifier.refreshAuthorizationStatus()
+			}
+		}
+		.onChange(of: _notifyForUpdates) { enabled in
+			_updateNotifier.handleToggleChanged(enabled: enabled)
 		}
 	}
 }

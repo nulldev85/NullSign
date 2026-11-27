@@ -130,11 +130,15 @@ struct NullSignApp: App {
                 if newPhase == .active {
                     Task { await selfUpdate.checkIfNeeded() }
                 }
+                if newPhase == .background {
+                    UpdateNotifier.shared.scheduleBackgroundRefreshIfEnabled()
+                }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
                 DuoDisplay.refreshSupportedOrientations()
             }
             .task {
+                _ = UpdateNotifier.shared
                 await selfUpdate.checkOnLaunch()
                 // Until iOS trusts NullSign's own certificate, installs can't
                 // run, so offer the one-time setup (after any update page).
@@ -557,16 +561,20 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
     }
 	
 	private func _handleBackgroundRefresh(task: BGAppRefreshTask) {
+        let refreshTask = Task { @MainActor in
+            UpdateNotifier.shared.scheduleBackgroundRefreshIfEnabled()
+            // Schedule a processing task if downloads are still pending.
+            if !DownloadManager.shared.downloads.isEmpty {
+                self._scheduleBackgroundDownloadTask()
+            }
+            await UpdateNotifier.shared.performBackgroundCheck()
+            task.setTaskCompleted(success: !Task.isCancelled)
+        }
+
         task.expirationHandler = {
+            refreshTask.cancel()
             task.setTaskCompleted(success: false)
         }
-
-        // Schedule a processing task if downloads are still pending.
-        if !DownloadManager.shared.downloads.isEmpty {
-            _scheduleBackgroundDownloadTask()
-        }
-
-        task.setTaskCompleted(success: true)
     }
 
     func _scheduleBackgroundDownloadTask() {

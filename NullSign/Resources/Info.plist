@@ -148,7 +148,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NullSign uses your local network to pair with and install apps on your Apple TV, and to share files with Web Manager.</string>
 	<key>NSUserNotificationUsageDescription</key>
-	<string>NullSign will notify you when downloads complete and are ready to import.</string>
+	<string>NullSign notifies you when downloads finish and when updates are available for your apps.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

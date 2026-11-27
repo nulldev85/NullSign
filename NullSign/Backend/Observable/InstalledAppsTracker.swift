@@ -95,27 +95,29 @@ final class InstalledAppsTracker: ObservableObject {
 
 	/// Queries iOS off-main for every Library bundle ID and every recorded
 	/// install, updating `installedBundleIDs` and pruning uninstalled records
-	/// when LaunchServices can answer reliably.
+	/// only when LaunchServices confirms it can query external apps reliably.
 	func refresh(libraryBundleIDs: [String]) {
 		_refreshGeneration += 1
 		let generation = _refreshGeneration
 		let currentRecords = records
-		let selfBundleID = Bundle.main.bundleIdentifier
 		let candidateIDs = Array(Set(libraryBundleIDs + currentRecords.map(\.bundleID))).filter { !$0.isEmpty }
 
 		Task.detached(priority: .utility) {
 			let now = Date()
-			let canQuerySystem = selfBundleID.flatMap(InstalledAppState.current(for:)) != nil
+			let canQueryExternal = InstalledAppState.canQueryExternalApps()
 
 			var liveStates: [String: InstalledAppState] = [:]
+			var confirmedIDs: Set<String> = []
 			for id in candidateIDs {
 				if let state = InstalledAppState.current(for: id) {
 					liveStates[id] = state
+					confirmedIDs.insert(id)
+				} else if InstalledAppState.isInstalledInWorkspace(for: id) == true {
+					confirmedIDs.insert(id)
 				}
 			}
 
 			var updatedRecords: [InstalledAppRecord] = []
-			var confirmedIDs = Set(liveStates.keys)
 
 			for var record in currentRecords {
 				if record.platform == .tvOS {
@@ -125,8 +127,8 @@ final class InstalledAppsTracker: ObservableObject {
 					continue
 				}
 
-				if let state = liveStates[record.bundleID] {
-					if let v = state.version, !v.isEmpty {
+				if confirmedIDs.contains(record.bundleID) {
+					if let state = liveStates[record.bundleID], let v = state.version, !v.isEmpty {
 						if let b = state.build, !b.isEmpty, b != v {
 							record.versionLabel = "\(v) (\(b))"
 						} else {
@@ -134,10 +136,9 @@ final class InstalledAppsTracker: ObservableObject {
 						}
 					}
 					updatedRecords.append(record)
-					confirmedIDs.insert(record.bundleID)
-				} else if !canQuerySystem || now.timeIntervalSince(record.installedAt) < 15 {
-					// Keep recently installed apps while installd commits, or if
-					// LaunchServices doesn't expose external proxies on this OS.
+				} else if !canQueryExternal || now.timeIntervalSince(record.installedAt) < 15 {
+					// Keep recorded installs when iOS restricts external LaunchServices
+					// queries, or during the brief post-install settle window.
 					updatedRecords.append(record)
 					confirmedIDs.insert(record.bundleID)
 				}

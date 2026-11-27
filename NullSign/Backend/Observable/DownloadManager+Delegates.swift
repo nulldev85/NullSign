@@ -241,6 +241,11 @@ extension DownloadManager: UNUserNotificationCenterDelegate {
 	}
 	
 	func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+		if response.notification.request.content.userInfo[UpdateNotifier.actionKey] as? String == UpdateNotifier.openUpdatesAction {
+			DispatchQueue.main.async {
+				TabSelectionObserver.shared.selectedTab = .library
+			}
+		}
 		completionHandler()
 	}
 }

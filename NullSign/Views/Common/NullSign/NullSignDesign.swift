@@ -370,7 +370,7 @@ struct NullSignSegmentedControl<Value: Hashable>: View {
 					.font(.roundedUI(.subheadline, weight: .bold))
 					.lineLimit(1)
 					.minimumScaleFactor(0.8)
-					.padding(.horizontal, _isScrollable ? 14 : 6)
+					.padding(.horizontal, _isScrollable ? 12 : 6)
 					.frame(maxWidth: _isScrollable ? nil : .infinity)
 					.frame(minHeight: 36)
 					.background {
