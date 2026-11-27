@@ -424,25 +424,51 @@ final class AppUpdateChecker: ObservableObject {
 		return build.compare(installedBuild, options: [.numeric, .caseInsensitive]) == .orderedDescending
 	}
 
-	// "1.2 (tweak 3.0)" reads as 1.2.
+	// Compares leading version numbers first ("254.0"), and when those match,
+	// compares any trailing tweak/mod version segments present on both sides
+	// (e.g. "254.0 (mod 12.9)" vs "254.0 (mod 13.0)" or "19.45.1-3.0.4" vs "19.45.1-3.0.5").
 	nonisolated static func isNewerVersion(_ new: String, than old: String) -> Bool {
-		let lhs = _components(new)
-		let rhs = _components(old)
+		let lhsGroups = _versionGroups(new)
+		let rhsGroups = _versionGroups(old)
+		let pairCount = min(lhsGroups.count, rhsGroups.count)
 
-		for i in 0..<max(lhs.count, rhs.count) {
-			let a = i < lhs.count ? lhs[i] : 0
-			let b = i < rhs.count ? rhs[i] : 0
-			if a != b { return a > b }
+		for groupIndex in 0..<pairCount {
+			let lhs = lhsGroups[groupIndex]
+			let rhs = rhsGroups[groupIndex]
+			for i in 0..<max(lhs.count, rhs.count) {
+				let a = i < lhs.count ? lhs[i] : 0
+				let b = i < rhs.count ? rhs[i] : 0
+				if a != b { return a > b }
+			}
 		}
 		return false
 	}
 
-	nonisolated private static func _components(_ version: String) -> [Int] {
-		version
-			.drop { !($0.isASCII && $0.isNumber) }
-			.prefix { ($0.isASCII && $0.isNumber) || $0 == "." }
-			.split(separator: ".")
-			.compactMap { Int($0) }
+	nonisolated private static func _versionGroups(_ version: String) -> [[Int]] {
+		var groups: [[Int]] = []
+		var index = version.startIndex
+
+		while index < version.endIndex {
+			guard version[index].isASCII && version[index].isNumber else {
+				index = version.index(after: index)
+				continue
+			}
+
+			let start = index
+			while index < version.endIndex,
+				  (version[index].isASCII && version[index].isNumber) || version[index] == "." {
+				index = version.index(after: index)
+			}
+
+			let components = version[start..<index]
+				.split(separator: ".")
+				.compactMap { Int($0) }
+			if !components.isEmpty {
+				groups.append(components)
+			}
+		}
+
+		return groups
 	}
 }
 
