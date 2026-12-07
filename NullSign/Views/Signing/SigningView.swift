@@ -19,6 +19,7 @@ struct SigningView: View {
 	@State private var _postSignAction: (() -> Void)? = nil
 	@State var appIcon: UIImage?
 	@AppStorage("RyukSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
+	@Environment(\.horizontalSizeClass) private var _sizeClass
 
 	// MARK: Fetch
 	@FetchRequest(
@@ -59,29 +60,30 @@ struct SigningView: View {
     var body: some View {
 		NBNavigationView("", displayMode: .inline) {
 			ScrollViewReader { proxy in
-				Form {
-					SigningCustomizationView(
-						app: app,
-						options: $_temporaryOptions,
-						appIcon: $appIcon,
-						identifierSuggestion: _provisioningIdentifier()
-					)
-					_cert()
-					SigningAdvancedView(
-						app: app,
-						options: $_temporaryOptions,
-						certificate: _selectedCert(),
-						scrollProxy: proxy
-					)
-
-					// horrible
-					Rectangle()
-						.foregroundStyle(.clear)
-						.frame(height: 30)
-						.listRowBackground(EmptyView())
+				// Wide screens get the app's identity and the options side by side.
+				if _sizeClass == .regular {
+					HStack(spacing: 0) {
+						Form {
+							_identity()
+							_signBarSpace
+						}
+						.scrollContentBackground(.hidden)
+						Form {
+							_advanced(proxy)
+							_signBarSpace
+						}
+						.scrollContentBackground(.hidden)
+					}
+					.nullSignPage()
+				} else {
+					Form {
+						_identity()
+						_advanced(proxy)
+						_signBarSpace
+					}
+					.scrollContentBackground(.hidden)
+					.nullSignPage()
 				}
-				.scrollContentBackground(.hidden)
-				.nullSignPage()
 			}
 			.disabled(_isSigning)
 			.animation(.smooth, value: _isSigning)
@@ -160,6 +162,34 @@ struct SigningView: View {
 
 // MARK: - Extension: View
 extension SigningView {
+	@ViewBuilder
+	private func _identity() -> some View {
+		SigningCustomizationView(
+			app: app,
+			options: $_temporaryOptions,
+			appIcon: $appIcon,
+			identifierSuggestion: _provisioningIdentifier()
+		)
+		_cert()
+	}
+
+	private func _advanced(_ proxy: ScrollViewProxy) -> some View {
+		SigningAdvancedView(
+			app: app,
+			options: $_temporaryOptions,
+			certificate: _selectedCert(),
+			scrollProxy: proxy
+		)
+	}
+
+	/// Room under the last row so the Start Signing bar never covers it.
+	private var _signBarSpace: some View {
+		Rectangle()
+			.foregroundStyle(.clear)
+			.frame(height: 30)
+			.listRowBackground(EmptyView())
+	}
+
 	@ViewBuilder
 	private func _cert() -> some View {
 		NBSection(.localized("Signing")) {
