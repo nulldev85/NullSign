@@ -52,6 +52,7 @@ struct NullSignApp: App {
             // NullSign's look is dark only.
             "Feather.userInterfaceStyle": UIUserInterfaceStyle.dark.rawValue
         ])
+        Trash.purge()
 
         // Enable liquid glass on iOS 19+
         if #available(iOS 19.0, *) {
@@ -129,6 +130,8 @@ struct NullSignApp: App {
                 UIApplication.topViewController()?.view.window?.overrideUserInterfaceStyle = .dark
 
                 UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color.userTint)
+
+                ToastWindowManager.shared.ensure()
 
                 if storage.loadError == nil {
                     CertificateReminders.reschedule()

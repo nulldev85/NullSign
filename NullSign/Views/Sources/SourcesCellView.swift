@@ -174,7 +174,7 @@ extension SourcesCellView {
 	@ViewBuilder
 	private func _actions(for source: AltSource) -> some View {
 		Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
-			Storage.shared.deleteSource(for: source)
+			Storage.shared.trashSources([source])
 		}
 		.tint(NullSignStyle.danger)
 	}

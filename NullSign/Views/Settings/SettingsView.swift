@@ -122,6 +122,10 @@ extension SettingsView {
                 DownloadsSettingsView()
             }
             NullSignSettingsDivider()
+            _link(.localized("Notifications"), systemImage: "bell.badge") {
+                ToastSettingsView()
+            }
+            NullSignSettingsDivider()
             _link(
                 .localized("Updates"),
                 systemImage: "arrow.triangle.2.circlepath",

@@ -118,12 +118,29 @@ struct LibraryCellView: View {
 					.tint(NullSignStyle.danger)
 				} else {
 					Button(role: .destructive) {
-						Storage.shared.deleteApp(for: app)
+						Storage.shared.trashApps([app])
 					} label: {
 						Label(.localized("Delete"), systemImage: "trash")
 					}
 					.tint(NullSignStyle.danger)
 				}
+			}
+		}
+		.swipeActions(edge: .leading, allowsFullSwipe: false) {
+			if !isEditing && onRemoveFromInstalled == nil {
+				Button {
+					selectedSigningAppPresenting = AnyApp(base: app)
+				} label: {
+					Label(app.isSigned ? String.localized("Re-sign") : String.localized("Sign"), systemImage: "signature")
+				}
+				.tint(NullSignStyle.purple)
+
+				Button {
+					selectedInfoAppPresenting = AnyApp(base: app)
+				} label: {
+					Label(.localized("Get Info"), systemImage: "info.circle")
+				}
+				.tint(NullSignStyle.raisedPanel)
 			}
 		}
 		.contextMenu {

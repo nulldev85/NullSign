@@ -38,11 +38,12 @@ struct LibraryView: View {
     // MARK: Selection State
     @State private var _selectedAppUUIDs: Set<String> = []
     @State private var _editMode: EditMode = .inactive
-    @State private var _showDeleteConfirmation = false
     @State private var _batchRequest: BatchRequest?
 
     @State private var _searchText = ""
     @State private var _selectedScope: Scope = .all
+    @AppStorage("NullSign.librarySort") private var _sortRaw = ""
+    @State private var _sizes: [String: Int64] = [:]
 
     @State private var scrollProxy: ScrollViewProxy?
 
@@ -69,11 +70,11 @@ struct LibraryView: View {
 
     // MARK: Computed Properties
     private var filteredSignedApps: [Signed] {
-        _signedApps.filter(_matches)
+        _sorted(_signedApps.filter(_matches))
     }
 
     private var filteredImportedApps: [Imported] {
-        _importedApps.filter(_matches)
+        _sorted(_importedApps.filter(_matches))
     }
 
     private var filteredInstalledApps: [AnyApp] {
@@ -254,6 +255,9 @@ struct LibraryView: View {
                 .onChange(of: _scenePhase) { phase in
                     if phase == .active { _refreshInstalledApps() }
                 }
+                .task(id: _sort == .sizeLargest ? _signedApps.count + _importedApps.count : -1) {
+                    await _loadSizes()
+                }
                 .onChange(of: _selectedScope) { scope in
                     if scope == .installed { _refreshInstalledApps() }
                 }
@@ -271,24 +275,8 @@ struct LibraryView: View {
                         }
                     }
                 }
-                .alert(
-                    deleteDialogTitle,
-                    isPresented: $_showDeleteConfirmation
-                ) {
-                    Button(.localized("Delete"), role: .destructive) {
-                        bulkDeleteSelectedApps()
-                    }
-                    Button(.localized("Cancel"), role: .cancel) {}
-                } message: {
-                    Text(.localized("The selected app files will be removed from this device. This cannot be undone."))
-                }
         }
         .tint(NullSignStyle.accent)
-    }
-
-    private var deleteDialogTitle: String {
-        let count = _selectedAppUUIDs.count
-        return count == 1 ? "Delete 1 app?" : "Delete \(count) apps?"
     }
 
     // MARK: Main Content View
@@ -391,7 +379,7 @@ struct LibraryView: View {
             ForEach(filteredSignedApps, id: \.uuid) { app in
                 _cell(for: app)
             }
-            .onMove(perform: _searchText.isEmpty ? _moveSignedApps : nil)
+            .onMove(perform: _canReorder ? _moveSignedApps : nil)
         }
 
         if _showsImported {
@@ -399,7 +387,7 @@ struct LibraryView: View {
             ForEach(filteredImportedApps, id: \.uuid) { app in
                 _cell(for: app)
             }
-            .onMove(perform: _searchText.isEmpty ? _moveImportedApps : nil)
+            .onMove(perform: _canReorder ? _moveImportedApps : nil)
         }
     }
 
@@ -460,7 +448,10 @@ struct LibraryView: View {
 
     private var _libraryTools: some View {
         VStack(spacing: 10) {
-            NullSignSearchField(prompt: .localized("Search"), text: $_searchText)
+            HStack(spacing: 10) {
+                NullSignSearchField(prompt: .localized("Search"), text: $_searchText)
+                _sortMenu
+            }
             NullSignSegmentedControl(
                 options: _visibleScopes,
                 selection: $_selectedScope,
@@ -615,7 +606,7 @@ struct LibraryView: View {
                 }
 
                 Button {
-                    _showDeleteConfirmation = true
+                    bulkDeleteSelectedApps()
                 } label: {
                     Image(systemName: "trash")
                         .accessibilityLabel(.localized("Delete"))
@@ -757,11 +748,7 @@ extension LibraryView {
 // MARK: - Extension: Bulk Delete
 extension LibraryView {
     private func bulkDeleteSelectedApps() {
-        for app in selectedApps() {
-            Storage.shared.deleteApp(for: app)
-        }
-
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Storage.shared.trashApps(selectedApps())
         _selectedAppUUIDs.removeAll()
         _editMode = .inactive
     }
@@ -823,6 +810,71 @@ extension LibraryView {
             case .imported: "square.and.arrow.down"
             case .updates: "arrow.down.circle"
             }
+        }
+    }
+}
+
+// MARK: - Extension: Sort
+extension LibraryView {
+    private struct SortableApp<T: AppInfoPresentable>: SortableItem {
+        let app: T
+        let sortSize: Int64
+        var sortName: String { app.name ?? "" }
+        var sortDate: Date { app.date ?? .distantPast }
+    }
+
+    private var _sort: ItemSortOption? {
+        ItemSortOption(rawValue: _sortRaw)
+    }
+
+    /// Dragging to rearrange only makes sense in the order people set.
+    private var _canReorder: Bool {
+        _searchText.isEmpty && _sort == nil
+    }
+
+    private func _sorted<T: AppInfoPresentable>(_ apps: [T]) -> [T] {
+        guard let sort = _sort else { return apps }
+        return apps
+            .map { SortableApp(app: $0, sortSize: $0.uuid.flatMap { _sizes[$0] } ?? 0) }
+            .sorted(by: sort.comparator())
+            .map(\.app)
+    }
+
+    /// App sizes, measured off the main thread, only when sorting by size.
+    private func _loadSizes() async {
+        guard _sort == .sizeLargest else { return }
+
+        let apps: [AppInfoPresentable] = Array(_signedApps) + Array(_importedApps)
+        let missing = apps.compactMap { app -> (String, URL)? in
+            guard let uuid = app.uuid, _sizes[uuid] == nil, let dir = Storage.shared.getUuidDirectory(for: app) else { return nil }
+            return (uuid, dir)
+        }
+        guard !missing.isEmpty else { return }
+
+        let sizes = await Task.detached(priority: .userInitiated) {
+            missing.reduce(into: [String: Int64]()) { $0[$1.0] = FileManager.default.allocatedSize(at: $1.1) }
+        }.value
+        _sizes.merge(sizes) { $1 }
+    }
+
+    private var _sortMenu: some View {
+        Menu {
+            Picker(.localized("Sort By"), selection: $_sortRaw) {
+                Label(.localized("Manual"), systemImage: "hand.draw").tag("")
+                ForEach(ItemSortOption.allCases) { option in
+                    Label(option.label, systemImage: option.systemImage).tag(option.rawValue)
+                }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(_sort == nil ? NullSignStyle.muted : NullSignStyle.accent)
+                .frame(width: 46, height: 46)
+                .background(NullSignStyle.groupedSurface, in: Circle())
+                .overlay {
+                    Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                }
+                .accessibilityLabel(String.localized("Sort By"))
         }
     }
 }

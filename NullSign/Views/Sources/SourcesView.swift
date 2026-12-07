@@ -25,7 +25,6 @@ struct SourcesView: View {
 	@State private var _activeIndividualSource: AltSource? = nil
 	@State private var _isEditMode = false
 	@State private var _selectedSources: Set<AltSource> = []
-	@State private var _showDeleteConfirmation = false
 
 	@AppStorage("Feather.sourcesTabShowAllReposDirectly")
 	private var _sourcesTabShowAllReposDirectly: Bool = false
@@ -182,22 +181,6 @@ struct SourcesView: View {
 			SourcesAddView()
 				.adaptiveSheetSizing()
 		}
-		.alert(
-			deleteDialogTitle,
-			isPresented: $_showDeleteConfirmation
-		) {
-			Button(.localized("Delete"), role: .destructive) {
-				deleteSelectedSources()
-			}
-			Button(.localized("Cancel"), role: .cancel) {}
-		} message: {
-			Text(.localized("This action cannot be undone."))
-		}
-	}
-
-	private var deleteDialogTitle: String {
-		let count = _selectedSources.count
-		return "Delete \(count) \(count == 1 ? "repository" : "repositories")?"
 	}
 
 	// MARK: All Apps
@@ -399,9 +382,7 @@ struct SourcesView: View {
 						selectAllSources()
 					}
 					Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
-						if !_selectedSources.isEmpty {
-							_showDeleteConfirmation = true
-						}
+						deleteSelectedSources()
 					}
 					.disabled(_selectedSources.isEmpty)
 				} label: {
@@ -473,9 +454,7 @@ struct SourcesView: View {
 
 	private func deleteSelectedSources() {
 		withAnimation {
-			for source in _selectedSources {
-				Storage.shared.deleteSource(for: source)
-			}
+			Storage.shared.trashSources(Array(_selectedSources))
 			_selectedSources.removeAll()
 			_isEditMode = false
 		}
