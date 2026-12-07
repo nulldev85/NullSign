@@ -39,6 +39,8 @@ class TabSelectionObserver: ObservableObject {
 
 struct DownloadButtonView: View {
 	let app: ASRepository.App
+	/// The source this button is shown in; downloads are credited to it.
+	let source: ASRepository
 	@ObservedObject private var downloadManager = DownloadManager.shared
 	@ObservedObject private var _updateChecker = AppUpdateChecker.shared
 
@@ -95,14 +97,14 @@ struct DownloadButtonView: View {
 							   let candidate = update.candidates.first(where: { $0.app.currentUniqueId == app.currentUniqueId }) {
 								_updateChecker.startUpdate(candidate, for: update)
 							} else {
-								downloadManager.startDownload(for: app)
+								_download()
 							}
 						}
 							.transition(.scale.combined(with: .opacity))
 					} else if installedApp.isDowngrade {
 						Button {
 							NBHaptic.tap()
-							downloadManager.startDownload(for: app)
+							_download()
 						} label: {
 							HStack(spacing: 4) {
 								Image(systemName: "clock.arrow.circlepath")
@@ -145,7 +147,7 @@ struct DownloadButtonView: View {
 
 						Button {
 							NBHaptic.tap()
-							downloadManager.startDownload(for: app)
+							_download()
 						} label: {
 							Label(.localized("Download Again"), systemImage: "arrow.down.circle")
 						}
@@ -162,7 +164,7 @@ struct DownloadButtonView: View {
 			} else if !isCheckingInstalled {
 				Button {
 					NBHaptic.tap()
-					downloadManager.startDownload(for: app)
+					_download()
 				} label: {
 					HStack(spacing: 4) {
 						Image(systemName: "arrow.down.circle")
@@ -196,6 +198,10 @@ struct DownloadButtonView: View {
 		}
 		.animation(hasAppeared ? .easeInOut(duration: 0.25) : nil, value: downloadManager.getDownload(by: app.currentUniqueId) != nil)
 		.animation(hasAppeared ? .easeInOut(duration: 0.25) : nil, value: installedApp != nil)
+	}
+
+	private func _download() {
+		downloadManager.startDownload(for: app, from: SourcesViewModel.shared.sourceID(for: source))
 	}
 	
 	private func checkIfInstalled() {

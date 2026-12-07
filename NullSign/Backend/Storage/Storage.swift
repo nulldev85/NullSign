@@ -13,6 +13,10 @@ import OSLog
 final class Storage: ObservableObject {
 	static let shared = Storage()
 	let container: NSPersistentContainer
+	/// Set when the store couldn't open for a reason that should pass, like a
+	/// full disk or a still-locked device. NullSign then runs on an empty
+	/// in-memory store for this launch and leaves the real one untouched.
+	private(set) var loadError: Error?
 
 	private let _name: String = "Feather"
 
@@ -27,8 +31,12 @@ final class Storage: ObservableObject {
 		_loadPersistentStoreAggressively()
 		container.viewContext.automaticallyMergesChangesFromParent = true
 		container.viewContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
-		_migrateSortIndexIfNeeded()
-		_migrateOriginalIdentifierIfNeeded()
+		// One-time migrations record that they ran; never let them run against
+		// the stand-in store, or they'd skip the real library next launch.
+		if loadError == nil {
+			_migrateSortIndexIfNeeded()
+			_migrateOriginalIdentifierIfNeeded()
+		}
 	}
 	
 	var context: NSManagedObjectContext {
@@ -70,16 +78,43 @@ final class Storage: ObservableObject {
 
 	private func _loadPersistentStoreAggressively() {
 		container.loadPersistentStores { description, error in
-			if let error {
+			guard let error = error as NSError? else { return }
+
+			if Self._isTransient(error) {
+				// A full disk or a locked device isn't a broken library. Keep
+				// the store where it is and try again next launch.
+				Logger.misc.error("CoreData store unavailable for now, leaving it in place: \(error)")
+				self.loadError = error
+				description.url = URL(fileURLWithPath: "/dev/null")
+				self.container.persistentStoreDescriptions = [description]
+			} else {
 				Logger.misc.error("CoreData store failed to load, setting it aside: \(error.localizedDescription)")
 				self._setAsideStore(at: description.url)
-				self.container.loadPersistentStores { _, error in
-					if let error {
-						fatalError("Core Data unrecoverable: \(error)")
-					}
+			}
+
+			self.container.loadPersistentStores { _, error in
+				if let error {
+					fatalError("Core Data unrecoverable: \(error)")
 				}
 			}
 		}
+	}
+
+	/// Errors that say nothing about the store itself: SQLite busy, locked,
+	/// I/O, full, can't-open and auth codes, plus no-permission and
+	/// out-of-space file errors (data protection before first unlock shows up
+	/// as these).
+	private static func _isTransient(_ error: NSError) -> Bool {
+		let sqliteCodes = [5, 6, 10, 13, 14, 23]
+		if let code = error.userInfo[NSSQLiteErrorDomain] as? Int, sqliteCodes.contains(code) { return true }
+		if error.domain == NSSQLiteErrorDomain, sqliteCodes.contains(error.code) { return true }
+		if error.domain == NSCocoaErrorDomain,
+		   [NSFileReadNoPermissionError, NSFileWriteNoPermissionError, NSFileWriteOutOfSpaceError].contains(error.code) {
+			return true
+		}
+		if error.domain == NSPOSIXErrorDomain, [Int(ENOSPC), Int(EACCES), Int(EPERM)].contains(error.code) { return true }
+
+		return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map(_isTransient) ?? false
 	}
 
 	// Libraries from NullSign 1.x have no originalIdentifier; the model gives

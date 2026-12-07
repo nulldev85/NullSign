@@ -121,9 +121,12 @@ final class AppUpdateChecker: ObservableObject {
 
 	/// Where a download came from: its source, app and release. With no
 	/// version given, the app's current release.
-	func origin(for app: ASRepository.App, version: ASRepository.App.Version? = nil) -> AppOrigin? {
+	/// Where a download came from. Pass the source it was started from when
+	/// known: an app listed in several sources would otherwise be credited to
+	/// whichever one was indexed last.
+	func origin(for app: ASRepository.App, source: String? = nil, version: ASRepository.App.Version? = nil) -> AppOrigin? {
 		let release = version ?? app.currentAppVersion
-		return _sourceIDs[app.currentUniqueId].map {
+		return (source ?? _sourceIDs[app.currentUniqueId]).map {
 			AppOrigin(
 				source: $0,
 				appID: app.id,
@@ -158,7 +161,7 @@ final class AppUpdateChecker: ObservableObject {
 	/// 1.x; otherwise it waits in the library to be signed.
 	@discardableResult
 	func startUpdate(_ candidate: AppUpdate.Candidate, for update: AppUpdate?) -> Download? {
-		let download = DownloadManager.shared.startDownload(for: candidate.app)
+		let download = DownloadManager.shared.startDownload(for: candidate.app, from: candidate.sourceID)
 		download?.replacesLibraryUUID = update.flatMap(Self._signedCopy(of:))
 		return download
 	}

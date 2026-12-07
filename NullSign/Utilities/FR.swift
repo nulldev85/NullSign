@@ -174,31 +174,31 @@ enum FR {
 		}
 
 		NBFetchService().fetch<ASRepository>(from: url) { (result: Result<ASRepository, Error>) in
-			switch result {
-			case .success(let data):
-				let id = data.id ?? url.absoluteString
+			// The fetch calls back off the main thread; saving the source there
+			// touches the view context from the wrong queue.
+			DispatchQueue.main.async {
+				switch result {
+				case .success(let data):
+					let id = data.id ?? url.absoluteString
 
-				if !Storage.shared.sourceExists(id) {
-					Storage.shared.addSource(url, repository: data, id: id) { _ in
-						let sourceName = data.name ?? url.absoluteString
-						competion(.success(sourceName))
-					}
-				} else {
-					let error = NSError(domain: "Feather", code: 1, userInfo: [NSLocalizedDescriptionKey: "Repository already added."])
-					if showAlerts {
-						DispatchQueue.main.async {
+					if !Storage.shared.sourceExists(id) {
+						Storage.shared.addSource(url, repository: data, id: id) { _ in
+							let sourceName = data.name ?? url.absoluteString
+							competion(.success(sourceName))
+						}
+					} else {
+						let error = NSError(domain: "Feather", code: 1, userInfo: [NSLocalizedDescriptionKey: "Repository already added."])
+						if showAlerts {
 							Toast.error(.localized("Repository already added."), duration: .sticky)
 						}
+						competion(.failure(error))
+					}
+				case .failure(let error):
+					if showAlerts {
+						Toast.error(error.localizedDescription, duration: .sticky)
 					}
 					competion(.failure(error))
 				}
-			case .failure(let error):
-				if showAlerts {
-					DispatchQueue.main.async {
-						Toast.error(error.localizedDescription, duration: .sticky)
-					}
-				}
-				competion(.failure(error))
 			}
 		}
 	}

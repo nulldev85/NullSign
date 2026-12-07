@@ -22,6 +22,12 @@ final class SourcesViewModel: ObservableObject {
 	/// `true` when no load is in progress (idle).
 	@Published var isFinished = true
 	@Published var sources: [AltSource: ASRepository] = [:]
+
+	/// The saved source a fetched repository belongs to.
+	@MainActor
+	func sourceID(for repository: ASRepository) -> String? {
+		sources.first { $0.value == repository }?.key.identifier
+	}
 	/// Sources (by URL) whose last refresh failed. Their saved copy is still
 	/// shown, so the card says it's out of date.
 	@Published private(set) var refreshFailures: Set<String> = []

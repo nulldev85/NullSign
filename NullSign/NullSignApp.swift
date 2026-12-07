@@ -122,6 +122,15 @@ struct NullSignApp: App {
                 UIApplication.topViewController()?.view.window?.overrideUserInterfaceStyle = .dark
 
                 UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color.userTint)
+
+                if let error = storage.loadError {
+                    DispatchQueue.main.async {
+                        UIAlertController.showAlertWithOk(
+                            title: .localized("Library Unavailable"),
+                            message: .localized("Your apps and certificates are safe, but the library couldn't be opened. Free up some storage and restart NullSign.\n\n%@", arguments: (error as NSError).localizedDescription)
+                        )
+                    }
+                }
             }
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .active, UserDefaults.standard.object(forKey: AppUpdateChecker.launchCheckKey) as? Bool ?? true {
@@ -431,8 +440,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 		StorageManager.purgeStaleTemporary()
 		InstallCleanup.flush()
 		_addDefaultCertificates()
-		Storage.shared.addNullSignSourceIfNeeded()
-		Storage.shared.migrateNullSign1CertificateChoice()
+		if Storage.shared.loadError == nil {
+			Storage.shared.addNullSignSourceIfNeeded()
+			Storage.shared.migrateNullSign1CertificateChoice()
+		}
 		// Keep a paired Apple TV's address and port current for installs.
 		if AppleTVManager.shared.pairedDevice != nil {
 			AppleTVManager.shared.startScanning()

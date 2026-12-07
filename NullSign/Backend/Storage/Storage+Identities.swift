@@ -14,18 +14,12 @@ struct AppIdentity: Identifiable {
 }
 
 extension Storage {
+	/// Copies of the same app, matched by original bundle identifier only.
+	/// Names and sources aren't unique, so matching on them mixed up
+	/// unrelated apps.
 	func identities(for app: AppInfoPresentable) -> [AppIdentity] {
-		let key = Self._bundleKey(of: app)
-		let name = app.name?.lowercased()
-		let origins = AppOrigins.shared.all
-		let sourceAppID = app.uuid.flatMap { origins[$0]?.appID }
-
-		let related = getAllApps().filter { other in
-			(key != nil && Self._bundleKey(of: other) == key)
-			|| (name?.isEmpty == false && other.name?.lowercased() == name)
-			|| (sourceAppID != nil && other.uuid.flatMap { origins[$0]?.appID } == sourceAppID)
-		}
-		return Self._ranked(related)
+		guard let key = Self._bundleKey(of: app) else { return [] }
+		return Self._ranked(getAllApps().filter { Self._bundleKey(of: $0) == key })
 	}
 
 	/// Signing a fresh import under this keeps it updating the copy already on the device.

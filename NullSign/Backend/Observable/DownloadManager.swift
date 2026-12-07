@@ -884,13 +884,14 @@ extension DownloadManager {
 	@discardableResult
 	func startDownload(
 		for app: ASRepository.App,
+		from source: String? = nil,
 		version: ASRepository.App.Version? = nil,
 		then action: AutoSignManager.Action? = nil
 	) -> Download? {
 		guard let url = version.map(\.downloadURL) ?? app.currentDownloadUrl else { return nil }
 
 		let download = startDownload(from: url, id: app.currentUniqueId, appName: app.currentName, appDescription: app.localizedDescription)
-		download.origin = AppUpdateChecker.shared.origin(for: app, version: version)
+		download.origin = AppUpdateChecker.shared.origin(for: app, source: source, version: version)
 		download.action = action
 		return download
 	}

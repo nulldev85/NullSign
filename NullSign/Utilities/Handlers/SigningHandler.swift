@@ -58,7 +58,8 @@ final class SigningHandler: NSObject {
 
 		// Capture the original bundle id BEFORE any modifications (PPQ protection, etc.).
 		if let bundle = Bundle(url: movedAppURL) {
-			_originalBundleIdentifier = bundle.bundleIdentifier
+			// Re-signing an already signed app keeps the identifier it started with.
+			_originalBundleIdentifier = _app.originalIdentifier.flatMap { $0.isEmpty ? nil : $0 } ?? bundle.bundleIdentifier
 			Logger.misc.info("[\(self._uuid)] Captured original bundle ID: \(bundle.bundleIdentifier ?? "nil")")
 		}
 
