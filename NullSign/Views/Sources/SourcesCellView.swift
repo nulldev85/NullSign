@@ -20,6 +20,7 @@ struct SourcesCellView: View {
 	var isEditMode: Bool = false
 
 	@State private var _isExcluded: Bool = false
+	@State private var _isEditingUserAgent = false
 
 	private var _sourceIdentifier: String {
 		source.identifier ?? source.sourceURL?.absoluteString ?? ""
@@ -74,6 +75,10 @@ struct SourcesCellView: View {
 		.nullSignSurface()
 		.contentShape(RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous))
 		.onAppear { _isExcluded = SourceExclusions.isExcluded(_sourceIdentifier) }
+		.sheet(isPresented: $_isEditingUserAgent) {
+			SourceUserAgentView(source: source)
+				.adaptiveSheetSizing()
+		}
 
 		if isEditMode {
 			card
@@ -91,6 +96,9 @@ struct SourcesCellView: View {
 					_favoriteAction()
 					_contextActions(for: source)
 					_excludeAction()
+					Button(.localized("User-Agent"), systemImage: "network") {
+						Presentation.afterDismiss { _isEditingUserAgent = true }
+					}
 					Divider()
 					_actions(for: source)
 				}

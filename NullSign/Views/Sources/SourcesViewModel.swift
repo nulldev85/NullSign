@@ -42,6 +42,16 @@ final class SourcesViewModel: ObservableObject {
 		Set(sources.compactMap { $0.sourceURL?.absoluteString })
 	}
 
+	/// Reloads after a source's User-Agent changes, skipping the cache for
+	/// the sources it affects.
+	@MainActor
+	func reload(_ changed: [AltSource]) async {
+		for url in changed.compactMap(\.sourceURL) {
+			SourceCache.remove(for: url)
+		}
+		await refreshStale(Storage.shared.getSources())
+	}
+
 	@MainActor
 	func refreshStale(_ sources: [AltSource]) async {
 		if currentFetchTask == nil {
@@ -104,6 +114,7 @@ final class SourcesViewModel: ObservableObject {
 		struct FetchItem {
 			let source: AltSource
 			let url: URL
+			let userAgentHeaders: [String: String]
 			var cachedAt: Date?
 		}
 
@@ -112,7 +123,7 @@ final class SourcesViewModel: ObservableObject {
 				Logger.misc.error("Source has no URL: \(source.name ?? "Unknown", privacy: .public)")
 				return nil
 			}
-			return FetchItem(source: source, url: url)
+			return FetchItem(source: source, url: url, userAgentHeaders: UserAgentSettings.headers(forSource: source.identifier))
 		}
 
 		Logger.misc.info("fetchSources START: \(items.count, privacy: .public) sources")
@@ -170,7 +181,7 @@ final class SourcesViewModel: ObservableObject {
 				url: item.url,
 				// A pull to refresh asks for a fresh file, past any server cache.
 				requestURL: force ? SourceRefresh.freshURL(for: item.url) : item.url,
-				headers: force ? SourceRefresh.noCacheHeaders : [:],
+				headers: (force ? SourceRefresh.noCacheHeaders : [:]).merging(item.userAgentHeaders) { $1 },
 				cacheURL: cacheEnabled ? item.url : nil
 			)
 		}

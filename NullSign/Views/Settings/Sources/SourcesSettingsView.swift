@@ -31,7 +31,18 @@ struct SourcesSettingsView: View {
 		NBList(.localized("Sources")) {
 			NBSection(.localized("Display")) {
 				Toggle(.localized("Show App Counts"), isOn: $_showsAppCount)
+					.settingsAnchor(.localized("Show App Counts"))
 				Toggle(.localized("News in All Repositories"), isOn: $_combinedNews)
+					.settingsAnchor(.localized("News in All Repositories"))
+			}
+
+			NBSection(.localized("Network")) {
+				NavigationLink(.localized("User-Agent")) {
+					UserAgentView()
+				}
+				.settingsAnchor(.localized("User-Agent"))
+			} footer: {
+				Text(.localized("Some sources only answer certain apps. Change what NullSign says it is, for every source or just one."))
 			}
 
 			NBSection(.localized("Updates")) {
@@ -87,6 +98,7 @@ struct SourcesSettingsView: View {
 
 			NBSection(.localized("Cache")) {
 				Toggle(.localized("Keep Sources Offline"), isOn: $_cacheEnabled)
+					.settingsAnchor(.localized("Keep Sources Offline"))
 
 				if _cacheEnabled {
 					Picker(.localized("Refresh"), selection: $_refresh) {

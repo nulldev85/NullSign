@@ -67,6 +67,10 @@ enum SourceCache {
 		try? data.write(to: _file(for: url), options: .atomic)
 	}
 
+	static func remove(for url: URL) {
+		try? FileManager.default.removeItem(at: _file(for: url))
+	}
+
 	static func size() -> Int64 {
 		FileManager.default.allocatedSize(at: directory)
 	}

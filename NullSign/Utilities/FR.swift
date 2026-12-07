@@ -160,6 +160,7 @@ enum FR {
 	static func handleSource(
 		_ urlString: String,
 		showAlerts: Bool = true,
+		userAgent: String? = nil,
 		competion: @escaping (Result<String, Error>) -> Void
 	) {
 		guard let url = URL(string: urlString) else {
@@ -173,7 +174,10 @@ enum FR {
 			return
 		}
 
-		NBFetchService().fetch<ASRepository>(from: url) { (result: Result<ASRepository, Error>) in
+		let userAgent = UserAgentSettings.validated(userAgent)
+		let headers = userAgent.map { ["User-Agent": $0] } ?? UserAgentSettings.headers(forSource: nil)
+
+		NBFetchService().fetch(from: url, headers: headers) { (result: Result<ASRepository, Error>) in
 			// The fetch calls back off the main thread; saving the source there
 			// touches the view context from the wrong queue.
 			DispatchQueue.main.async {
@@ -183,6 +187,9 @@ enum FR {
 
 					if !Storage.shared.sourceExists(id) {
 						Storage.shared.addSource(url, repository: data, id: id) { _ in
+							if let userAgent {
+								UserAgentSettings.shared.setOverride(userAgent, for: id)
+							}
 							let sourceName = data.name ?? url.absoluteString
 							competion(.success(sourceName))
 						}

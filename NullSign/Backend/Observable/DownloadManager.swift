@@ -545,6 +545,7 @@ class DownloadManager: NSObject, ObservableObject {
 		request.allowsExpensiveNetworkAccess = true
 		request.allowsConstrainedNetworkAccess = true
 		request.setValue("gzip, deflate, br", forHTTPHeaderField: "Accept-Encoding")
+		request.setValue(UserAgentSettings.value(forSource: origin?.source), forHTTPHeaderField: "User-Agent")
 
 		let task = session.downloadTask(with: request)
 		download.task = task
@@ -634,7 +635,8 @@ class DownloadManager: NSObject, ObservableObject {
 			download.isPaused = false
 		} else {
 			let url = download.task?.originalRequest?.url ?? download.url
-			let request = URLRequest(url: url)
+			var request = URLRequest(url: url)
+			request.setValue(UserAgentSettings.value(forSource: download.origin?.source), forHTTPHeaderField: "User-Agent")
 			let task = session!.downloadTask(with: request)
 			download.task = task
 			task.resume()
