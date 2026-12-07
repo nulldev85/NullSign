@@ -150,8 +150,13 @@ final class BackupManager {
 	}
 
 	/// Backs up any key in the app's namespaces; only device/install-specific keys are excluded.
-	private static let _settingPrefixes = ["Feather.", "feather.", "RyukSign.", "signing_options"]
+	private static let _settingPrefixes = ["Feather.", "feather.", "RyukSign.", "NullSign.", "signing_options"]
 	private static let _settingDenylist: Set<String> = [
+		"NullSign.installedAppRecords.v1",    // what's on this device, not settings
+		"NullSign.dismissedInstalledIDs.v1",
+		"NullSign.notifiedUpdateVersions.v1",
+		"NullSign.selfUpdatePendingCopy",
+		"NullSign.selfUpdatePrompted",
 		Storage.selectedCertificateKey,      // restored from the manifest only when that cert comes back
 		"feather.selectedCert",              // positions from older builds mean nothing here
 		"Feather.selfUpdateCertIndex",
