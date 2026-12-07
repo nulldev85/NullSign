@@ -12,6 +12,7 @@ import NimbleViews
 struct ConfigurationView: View {
 	@StateObject private var _optionsManager = OptionsManager.shared
 	@ObservedObject private var _presets = SigningPresetManager.shared
+	@AppStorage(Storage.libraryIdentifiersKey) private var _libraryIdentifiers: Bool = true
 	@AppStorage("RyukSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
 	@State var isRandomAlertPresenting = false
 	@State var randomString = ""
@@ -50,6 +51,13 @@ struct ConfigurationView: View {
                 .settingsAnchor(.localized("Identifiers"))
             }footer: {
                 Text(.localized("This allows you to set rules for automatically replacing the Bundle ID/Display Name when signing an app."))
+            }
+            .listRowBackground(NullSignStyle.groupedSurface)
+            Section {
+                Toggle(.localized("Library Identifiers"), systemImage: "books.vertical", isOn: $_libraryIdentifiers)
+                    .settingsAnchor(.localized("Library Identifiers"))
+            } footer: {
+                Text(.localized("Suggest bundle IDs from other copies of the same app."))
             }
             .listRowBackground(NullSignStyle.groupedSurface)
             Section {

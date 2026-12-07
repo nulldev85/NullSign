@@ -14,11 +14,18 @@ struct AppIdentity: Identifiable {
 }
 
 extension Storage {
+	/// Whether the identifier editor suggests other copies' identifiers.
+	static let libraryIdentifiersKey = "NullSign.libraryIdentifiers"
+
+	private var _usesLibraryIdentifiers: Bool {
+		UserDefaults.standard.object(forKey: Self.libraryIdentifiersKey) as? Bool ?? true
+	}
+
 	/// Copies of the same app, matched by original bundle identifier only.
 	/// Names and sources aren't unique, so matching on them mixed up
 	/// unrelated apps.
 	func identities(for app: AppInfoPresentable) -> [AppIdentity] {
-		guard let key = Self._bundleKey(of: app) else { return [] }
+		guard _usesLibraryIdentifiers, let key = Self._bundleKey(of: app) else { return [] }
 		return Self._ranked(getAllApps().filter { Self._bundleKey(of: $0) == key })
 	}
 
