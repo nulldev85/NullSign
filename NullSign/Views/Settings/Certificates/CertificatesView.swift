@@ -6,42 +6,81 @@
 //
 
 import SwiftUI
+import CoreData
 import NimbleViews
 
 // MARK: - View
 struct CertificatesView: View {
-	@AppStorage("feather.selectedCert") private var _storedSelectedCert: Int = 0
+	@AppStorage(Storage.selectedCertificateKey) private var _storedSelectedCert: String = ""
+	@AppStorage(CertificateReminders.enabledKey) private var _remindersEnabled = true
 	
 	@State private var _isAddingPresenting = false
 	@State private var _isRenamingPresenting = false
 	@State private var _isSelectedInfoPresenting: CertificatePair?
 	@State private var _certToRename: CertificatePair?
 	@State private var _newNickname: String = ""
+	@State private var _searchText = ""
+	@State private var _searchNames: [String: String] = [:]
+	@State private var _isReordering = false
 
 	// MARK: Fetch
 	@FetchRequest(
 		entity: CertificatePair.entity(),
-		sortDescriptors: [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)],
+		sortDescriptors: CertificatePair.sortDescriptors,
 		animation: .snappy
 	) private var _certificates: FetchedResults<CertificatePair>
 
-	private var _bindingSelectedCert: Binding<Int>?
-	private var _selectedCertBinding: Binding<Int> {
+	private var _bindingSelectedCert: Binding<String>?
+	private var _selectedCertBinding: Binding<String> {
 		_bindingSelectedCert ?? $_storedSelectedCert
 	}
 	
-	init(selectedCert: Binding<Int>? = nil) {
+	init(selectedCert: Binding<String>? = nil) {
 		self._bindingSelectedCert = selectedCert
+	}
+
+	private var _isSearchable: Bool { _certificates.count > 5 }
+
+	/// Matches the nickname, or the profile's name, team or app ID name.
+	private var _filteredCertificates: [CertificatePair] {
+		let query = _searchText.trimmingCharacters(in: .whitespaces)
+		guard !query.isEmpty else { return Array(_certificates) }
+		return _certificates.filter { cert in
+			[cert.nickname, cert.uuid.flatMap { _searchNames[$0] }]
+				.contains { $0?.localizedCaseInsensitiveContains(query) == true }
+		}
 	}
 	
 	// MARK: Body
 	var body: some View {
-		NBGrid {
-			ForEach(Array(_certificates.enumerated()), id: \.element.uuid) { index, cert in
-				_cellButton(for: cert, at: index)
+		Group {
+			if _isReordering {
+				List {
+					ForEach(_certificates, id: \.objectID) { cert in
+						CertificatesCellView(cert: cert)
+							.contextMenu { _moveToTopButton(for: cert) }
+					}
+					.onMove(perform: _move)
+				}
+				.environment(\.editMode, .constant(.active))
+			} else {
+				NBGrid {
+					let selected = _certificates.selected(_selectedCertBinding.wrappedValue)
+					ForEach(_filteredCertificates, id: \.objectID) { cert in
+						_cellButton(for: cert, isSelected: cert == selected)
+					}
+					if _bindingSelectedCert == nil, !_certificates.isEmpty, _searchText.isEmpty {
+						_remindersToggle()
+					}
+				}
 			}
 		}
 		.navigationTitle(.localized("Certificates"))
+		.modifier(_SearchModifier(isEnabled: _isSearchable && !_isReordering, text: $_searchText))
+		.task(id: _certificates.count) {
+			guard _isSearchable else { return }
+			_searchNames = await _loadSearchNames()
+		}
 		.overlay {
 			if _certificates.isEmpty {
 				NBContentUnavailable(
@@ -58,8 +97,20 @@ struct CertificatesView: View {
 			}
 		}
 		.toolbar {
-			if _bindingSelectedCert == nil {
+			if _certificates.count > 1 {
 				NBToolbarButton(
+					.localized(_isReordering ? "Done" : "Edit"),
+					systemImage: _isReordering ? "checkmark" : "line.3.horizontal",
+					style: .icon,
+					placement: .topBarTrailing
+				) {
+					_searchText = ""
+					withAnimation(.snappy) { _isReordering.toggle() }
+				}
+			}
+			if !_isReordering {
+				NBToolbarButton(
+					.localized("Import"),
 					systemImage: "plus",
 					style: .icon,
 					placement: .topBarTrailing
@@ -75,12 +126,16 @@ struct CertificatesView: View {
 			CertificatesAddView()
 				.presentationDetents([.medium])
 		}
+		.onChange(of: _remindersEnabled) { _ in
+			CertificateReminders.reschedule()
+		}
 		.alert(.localized("Change Nickname"), isPresented: $_isRenamingPresenting, presenting: _certToRename) { cert in
 			TextField(.localized("Nickname"), text: $_newNickname)
 			Button(.localized("Cancel"), role: .cancel) { }
 			Button(.localized("OK")) {
 				cert.nickname = _newNickname.isEmpty ? nil : _newNickname
 				Storage.shared.saveContext()
+				CertificateReminders.reschedule()
 			}
 		}
 	}
@@ -89,11 +144,11 @@ struct CertificatesView: View {
 // MARK: - View extension
 extension CertificatesView {
 	@ViewBuilder
-	private func _cellButton(for cert: CertificatePair, at index: Int) -> some View {
+	private func _cellButton(for cert: CertificatePair, isSelected: Bool) -> some View {
 		let cornerRadius = NBRadius.large
 
 		Button {
-			_selectedCertBinding.wrappedValue = index
+			_selectedCertBinding.wrappedValue = cert.uuid ?? ""
 		} label: {
 			CertificatesCellView(
 				cert: cert
@@ -106,12 +161,13 @@ extension CertificatesView {
 			.overlay(
 				RoundedRectangle(cornerRadius: cornerRadius)
 					.strokeBorder(
-						_selectedCertBinding.wrappedValue == index ? NullSignStyle.accent : Color.clear,
+						isSelected ? NullSignStyle.accent : Color.clear,
 						lineWidth: 2
 					)
 			)
 			.contextMenu {
 				_contextActions(for: cert)
+				_moveToTopButton(for: cert)
 				Divider()
 				_actions(for: cert)
 			}
@@ -122,10 +178,64 @@ extension CertificatesView {
 		.buttonStyle(.plain)
 	}
 	
+	private func _move(from source: IndexSet, to destination: Int) {
+		Storage.shared.moveCertificates(fromOffsets: source, toOffset: destination)
+	}
+
+	@ViewBuilder
+	private func _moveToTopButton(for cert: CertificatePair) -> some View {
+		if let index = _certificates.firstIndex(of: cert), index > 0 {
+			Button(.localized("Move to Top"), systemImage: "arrow.up.to.line") {
+				withAnimation(.snappy) { _move(from: IndexSet(integer: index), to: 0) }
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func _remindersToggle() -> some View {
+		VStack(alignment: .leading, spacing: 8) {
+			Toggle(.localized("Expiry Reminders"), isOn: $_remindersEnabled)
+				.tint(NullSignStyle.accent)
+				.padding()
+				.background(
+					RoundedRectangle(cornerRadius: NBRadius.large)
+						.fill(Color(uiColor: .quaternarySystemFill))
+				)
+			Text(.localized("Get a heads-up 3 days before a certificate expires, and again when it does."))
+				.font(.footnote)
+				.foregroundStyle(.secondary)
+				.padding(.horizontal)
+		}
+		.padding(.bottom)
+	}
+
+	/// Profile names, read off the main thread, so search can find a
+	/// certificate by its team or app ID as well as its nickname.
+	private func _loadSearchNames() async -> [String: String] {
+		let certs = _certificates.compactMap { cert in
+			cert.uuid.flatMap { uuid in Storage.shared.getFile(.provision, from: cert).map { (uuid, $0) } }
+		}
+		return await Task.detached(priority: .utility) {
+			var names: [String: String] = [:]
+			for (uuid, url) in certs {
+				guard let decoded = CertificateReader(url).decoded else { continue }
+				names[uuid] = [decoded.Name, decoded.TeamName, decoded.AppIDName].joined(separator: " ")
+			}
+			return names
+		}.value
+	}
+
 	@ViewBuilder
 	private func _actions(for cert: CertificatePair) -> some View {
 		Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
-			Storage.shared.deleteCertificate(for: cert)
+			Presentation.afterDismiss {
+				DestructiveConfirm.present(
+					title: .localized("Delete Certificate"),
+					message: cert.nickname ?? Storage.shared.getProvisionFileDecoded(for: cert)?.Name ?? ""
+				) {
+					Storage.shared.deleteCertificate(for: cert)
+				}
+			}
 		}
 	}
 	
@@ -149,6 +259,24 @@ extension CertificatesView {
 		Divider()
 		Button(.localized("Check Revokage"), systemImage: "person.text.rectangle") {
 			Storage.shared.revokagedCertificate(for: cert)
+		}
+	}
+}
+
+/// Search appears once the list is long enough to need it.
+private struct _SearchModifier: ViewModifier {
+	let isEnabled: Bool
+	@Binding var text: String
+
+	func body(content: Content) -> some View {
+		if isEnabled {
+			content.searchable(
+				text: $text,
+				placement: .navigationBarDrawer(displayMode: .always),
+				prompt: Text(.localized("Search certificates"))
+			)
+		} else {
+			content
 		}
 	}
 }

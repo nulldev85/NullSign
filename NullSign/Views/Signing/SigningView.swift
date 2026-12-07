@@ -13,7 +13,7 @@ import NimbleExtensions
 struct SigningView: View {
 	@Environment(\.dismiss) var dismiss
 	@State private var _temporaryOptions: Options = OptionsManager.shared.options
-	@State private var _temporaryCertificate: Int
+	@State private var _temporaryCertificate: String
 	@State private var _isSigning = false
 	@State private var _isLogPresenting = false
 	@State private var _postSignAction: (() -> Void)? = nil
@@ -23,13 +23,12 @@ struct SigningView: View {
 	// MARK: Fetch
 	@FetchRequest(
 		entity: CertificatePair.entity(),
-		sortDescriptors: [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)],
+		sortDescriptors: CertificatePair.sortDescriptors,
 		animation: .snappy
 	) private var certificates: FetchedResults<CertificatePair>
 	
 	private func _selectedCert() -> CertificatePair? {
-		guard certificates.indices.contains(_temporaryCertificate) else { return nil }
-		return certificates[_temporaryCertificate]
+		certificates.selected(_temporaryCertificate)
 	}
 
 	private func _provisioningIdentifier() -> String? {
@@ -51,9 +50,9 @@ struct SigningView: View {
 	init(app: AppInfoPresentable) {
 		self.app = app
 		// Apple TV apps start on a tvOS certificate; iPhone apps on the selected one.
-		let storedCert = Storage.shared.preferredCertificateIndex(for: app.platform)
-			?? UserDefaults.standard.integer(forKey: "feather.selectedCert")
-		__temporaryCertificate = State(initialValue: storedCert)
+		let storedCert = Storage.shared.preferredCertificate(for: app.platform)?.uuid
+			?? UserDefaults.standard.string(forKey: Storage.selectedCertificateKey)
+		__temporaryCertificate = State(initialValue: storedCert ?? "")
 	}
 		
 	// MARK: Body

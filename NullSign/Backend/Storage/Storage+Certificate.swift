@@ -30,8 +30,10 @@ extension Storage {
 		new.expiration = expiration
 		new.nickname = nickname
 		new.isDefault = isDefault
+		new.sortIndex = _nextCertificateSortIndex()
 		Storage.shared.revokagedCertificate(for: new)
 		saveContext()
+		CertificateReminders.reschedule()
 		generator.impactOccurred()
 		completion(nil)
 	}
@@ -40,22 +42,45 @@ extension Storage {
 		if let url = getUuidDirectory(for: cert) {
 			try? FileManager.default.removeItem(at: url)
 		}
+		let keys = [Self.selectedCertificateKey, Self.selfUpdateCertificateKey]
+			+ AppPlatform.allCases.map(Self._certificateKey(for:))
+		for key in keys where UserDefaults.standard.string(forKey: key) == cert.uuid {
+			UserDefaults.standard.removeObject(forKey: key)
+		}
 		context.delete(cert)
 		saveContext()
+		CertificateReminders.reschedule()
 	}
-	
-	func getCertificate(for index: Int) -> CertificatePair? {
-		let fetchRequest: NSFetchRequest<CertificatePair> = CertificatePair.fetchRequest()
-		fetchRequest.sortDescriptors = [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)]
 
-		guard
-			let results = try? context.fetch(fetchRequest),
-			index >= 0 && index < results.count
-		else {
-			return nil
+	// MARK: Selection
+	/// The chosen certificates are remembered by uuid, so reordering or
+	/// deleting others never changes which one is used.
+	static let selectedCertificateKey = "feather.selectedCertificate"
+	static let selfUpdateCertificateKey = "Feather.selfUpdateCertificate"
+
+	/// The certificate selected in Certificates, else the first in the list.
+	var selectedCertificate: CertificatePair? {
+		getAllCertificates().selected(UserDefaults.standard.string(forKey: Self.selectedCertificateKey))
+	}
+
+	func certificate(for uuid: String?) -> CertificatePair? {
+		guard let uuid, !uuid.isEmpty else { return nil }
+		return getAllCertificates().first { $0.uuid == uuid }
+	}
+
+	/// Earlier builds remembered a position in the newest-first list. Turns
+	/// those into uuids, once; the list keeps that order until it's rearranged.
+	func migrateCertificateSelection() {
+		let defaults = UserDefaults.standard
+		let certificates = getAllCertificates()
+
+		for (old, new) in [("feather.selectedCert", Self.selectedCertificateKey), ("Feather.selfUpdateCertIndex", Self.selfUpdateCertificateKey)] {
+			guard let index = defaults.object(forKey: old) as? Int else { continue }
+			if certificates.indices.contains(index), defaults.string(forKey: new) == nil {
+				defaults.set(certificates[index].uuid, forKey: new)
+			}
+			defaults.removeObject(forKey: old)
 		}
-		
-		return results[index]
 	}
 	
 	func revokagedCertificate(for cert: CertificatePair) {
@@ -107,8 +132,40 @@ extension Storage {
 	
 	func getAllCertificates() -> [CertificatePair] {
 		let fetchRequest: NSFetchRequest<CertificatePair> = CertificatePair.fetchRequest()
-		fetchRequest.sortDescriptors = [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)]
+		fetchRequest.sortDescriptors = CertificatePair.sortDescriptors
 		return (try? context.fetch(fetchRequest)) ?? []
+	}
+
+	func moveCertificates(fromOffsets source: IndexSet, toOffset destination: Int) {
+		var certificates = getAllCertificates()
+		certificates.move(fromOffsets: source, toOffset: destination)
+		for (index, cert) in certificates.enumerated() {
+			cert.sortIndex = Int32(index)
+		}
+		saveContext()
+	}
+
+	/// New certificates go to the top of the list.
+	private func _nextCertificateSortIndex() -> Int32 {
+		let request: NSFetchRequest<CertificatePair> = CertificatePair.fetchRequest()
+		request.sortDescriptors = CertificatePair.sortDescriptors
+		request.fetchLimit = 1
+		return ((try? context.fetch(request))?.first?.sortIndex ?? 1) - 1
+	}
+}
+
+extension CertificatePair {
+	/// The order people arrange; certificates never moved stay newest first.
+	static let sortDescriptors = [
+		NSSortDescriptor(keyPath: \CertificatePair.sortIndex, ascending: true),
+		NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)
+	]
+}
+
+extension Collection where Element == CertificatePair {
+	/// The certificate with this uuid, else the first.
+	func selected(_ uuid: String?) -> CertificatePair? {
+		first { $0.uuid == uuid } ?? first
 	}
 }
 
@@ -118,7 +175,7 @@ extension Storage {
 /// selected in Certificates is used whenever it fits the app; otherwise
 /// NullSign uses the one last used for that platform, else the first that fits.
 extension Storage {
-	private static func _certificateKey(for platform: AppPlatform) -> String {
+	fileprivate static func _certificateKey(for platform: AppPlatform) -> String {
 		"feather.selectedCert.\(platform.rawValue)"
 	}
 
@@ -151,25 +208,24 @@ extension Storage {
 		}
 	}
 
-	/// The index, newest first, of the certificate to sign an app for this
-	/// platform with.
-	func preferredCertificateIndex(for platform: AppPlatform) -> Int? {
-		let selected = UserDefaults.standard.integer(forKey: "feather.selectedCert")
+	/// The certificate to sign an app for this platform with.
+	func preferredCertificate(for platform: AppPlatform) -> CertificatePair? {
 		let certificates = getAllCertificates()
+		let selected = certificates.selected(UserDefaults.standard.string(forKey: Self.selectedCertificateKey))
 
-		if certificates.indices.contains(selected), certificate(certificates[selected], supports: platform) {
+		if let selected, certificate(selected, supports: platform) {
 			return selected
 		}
 		if let uuid = UserDefaults.standard.string(forKey: Self._certificateKey(for: platform)),
-		   let index = certificates.firstIndex(where: { $0.uuid == uuid && certificate($0, supports: platform) }) {
-			return index
+		   let remembered = certificates.first(where: { $0.uuid == uuid && certificate($0, supports: platform) }) {
+			return remembered
 		}
-		if let index = certificates.firstIndex(where: { certificate($0, supports: platform) }) {
-			return index
+		if let first = certificates.first(where: { certificate($0, supports: platform) }) {
+			return first
 		}
 		// No certificate fits an iPhone app: fall back to the selected one so
 		// signing can still say what's wrong.
-		return platform == .iOS && certificates.indices.contains(selected) ? selected : nil
+		return platform == .iOS ? selected : nil
 	}
 
 	/// Remembers the certificate chosen for apps of this platform.
@@ -183,7 +239,7 @@ extension Storage {
 	func signingCertificate(for app: AppInfoPresentable, chosen: CertificatePair?) -> CertificatePair? {
 		let platform = app.platform
 		if let chosen, certificate(chosen, supports: platform) { return chosen }
-		return preferredCertificateIndex(for: platform).flatMap(getCertificate(for:)) ?? chosen
+		return preferredCertificate(for: platform) ?? chosen
 	}
 
 	/// Carries NullSign 1.x's choices into 2.0, once. 1.x remembered the
@@ -194,13 +250,13 @@ extension Storage {
 		guard !UserDefaults.standard.bool(forKey: key) else { return }
 		UserDefaults.standard.set(true, forKey: key)
 
-		let certificates = getAllCertificates()
 		guard
 			let uuid = UserDefaults.standard.string(forKey: Self._certificateKey(for: .iOS)),
-			let index = certificates.firstIndex(where: { $0.uuid == uuid && certificate($0, supports: .iOS) })
+			let cert = certificate(for: uuid),
+			certificate(cert, supports: .iOS)
 		else {
 			return
 		}
-		UserDefaults.standard.set(index, forKey: "feather.selectedCert")
+		UserDefaults.standard.set(uuid, forKey: Self.selectedCertificateKey)
 	}
 }

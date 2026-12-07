@@ -536,8 +536,8 @@ enum NullSignIdentity {
 	where C.Element == CertificatePair, C.Index == Int {
 		// The certificate iPhone apps are signed with, in the same newest-first
 		// order as the list.
-		if let index = Storage.shared.preferredCertificateIndex(for: .iOS), certificates.indices.contains(index) {
-			return certificates[index]
+		if let preferred = Storage.shared.preferredCertificate(for: .iOS), certificates.contains(preferred) {
+			return preferred
 		}
 		return certificates.first
 	}

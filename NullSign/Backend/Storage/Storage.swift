@@ -36,6 +36,7 @@ final class Storage: ObservableObject {
 		if loadError == nil {
 			_migrateSortIndexIfNeeded()
 			_migrateOriginalIdentifierIfNeeded()
+			migrateCertificateSelection()
 		}
 	}
 	

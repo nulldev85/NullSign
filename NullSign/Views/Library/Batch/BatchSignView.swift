@@ -16,14 +16,14 @@ struct BatchSignView: View {
 	@State private var _icons: [String: UIImage] = [:]
 	/// Resolving walks each app bundle, so it happens once instead of on every render.
 	@State private var _autoInject: [String: [TweakInjectionSpec]] = [:]
-	@State private var _selectedCertificate: Int
+	@State private var _selectedCertificate: String
 	@State private var _resignsSigned = false
 	@State private var _runner: BatchJobRunner?
 
 	// MARK: Fetch
 	@FetchRequest(
 		entity: CertificatePair.entity(),
-		sortDescriptors: [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)],
+		sortDescriptors: CertificatePair.sortDescriptors,
 		animation: .snappy
 	) private var _certificates: FetchedResults<CertificatePair>
 
@@ -33,7 +33,7 @@ struct BatchSignView: View {
 	init(apps: [AppInfoPresentable], mode: BatchJobRunner.Mode) {
 		self.apps = apps
 		self.mode = mode
-		__selectedCertificate = State(initialValue: UserDefaults.standard.integer(forKey: "feather.selectedCert"))
+		__selectedCertificate = State(initialValue: UserDefaults.standard.string(forKey: Storage.selectedCertificateKey) ?? "")
 
 		if mode == .install {
 			__runner = State(initialValue: BatchJobRunner(
@@ -46,8 +46,7 @@ struct BatchSignView: View {
 	}
 
 	private func _selectedCert() -> CertificatePair? {
-		guard _certificates.indices.contains(_selectedCertificate) else { return nil }
-		return _certificates[_selectedCertificate]
+		_certificates.selected(_selectedCertificate)
 	}
 
 	// MARK: Body

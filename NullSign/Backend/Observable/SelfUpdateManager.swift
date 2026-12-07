@@ -94,7 +94,6 @@ final class SelfUpdateManager: NSObject, ObservableObject {
 	private enum Keys {
 		static let autoCheck = "Feather.selfUpdateAutoCheck"
 		static let ignored = "Feather.selfUpdateIgnored"
-		static let certIndex = "Feather.selfUpdateCertIndex"
 		static let lastCheck = "Feather.selfUpdateLastCheck"
 		/// The signed copy of an update handed to the installer: its library
 		/// uuid, removed on the next launch.
@@ -115,7 +114,7 @@ final class SelfUpdateManager: NSObject, ObservableObject {
 
 	private override init() {
 		super.init()
-		UserDefaults.standard.register(defaults: [Keys.autoCheck: true, Keys.certIndex: -1])
+		UserDefaults.standard.register(defaults: [Keys.autoCheck: true])
 	}
 
 	// MARK: - Settings
@@ -123,11 +122,6 @@ final class SelfUpdateManager: NSObject, ObservableObject {
 	var isAutoCheckEnabled: Bool {
 		get { UserDefaults.standard.bool(forKey: Keys.autoCheck) }
 		set { UserDefaults.standard.set(newValue, forKey: Keys.autoCheck) }
-	}
-
-	var certIndex: Int {
-		get { UserDefaults.standard.integer(forKey: Keys.certIndex) }
-		set { UserDefaults.standard.set(newValue, forKey: Keys.certIndex); objectWillChange.send() }
 	}
 
 	/// Releases the update prompt skips, by label ("2.0.0 (55)").
@@ -138,11 +132,11 @@ final class SelfUpdateManager: NSObject, ObservableObject {
 	/// The certificate updates are signed with: the one chosen in Updates, else
 	/// the signer's selected certificate.
 	func resolvedCertificate() -> CertificatePair? {
-		if certIndex >= 0 { return Storage.shared.getCertificate(for: certIndex) }
+		if let chosen = Storage.shared.certificate(for: UserDefaults.standard.string(forKey: Storage.selfUpdateCertificateKey)) {
+			return chosen
+		}
 		// NullSign is an iPhone app, so never an Apple TV certificate.
-		let idx = Storage.shared.preferredCertificateIndex(for: .iOS)
-			?? UserDefaults.standard.integer(forKey: "feather.selectedCert")
-		return Storage.shared.getCertificate(for: idx)
+		return Storage.shared.preferredCertificate(for: .iOS) ?? Storage.shared.selectedCertificate
 	}
 
 	func ignore(_ label: String) {

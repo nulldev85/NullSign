@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-enum AppPlatform: String {
+enum AppPlatform: String, CaseIterable {
 	case iOS
 	case tvOS
 }

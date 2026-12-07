@@ -63,7 +63,7 @@ struct LibraryView: View {
 
     @FetchRequest(
         entity: CertificatePair.entity(),
-        sortDescriptors: [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)],
+        sortDescriptors: CertificatePair.sortDescriptors,
         animation: .snappy
     ) private var _certificates: FetchedResults<CertificatePair>
 

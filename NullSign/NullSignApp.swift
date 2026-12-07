@@ -123,6 +123,10 @@ struct NullSignApp: App {
 
                 UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color.userTint)
 
+                if storage.loadError == nil {
+                    CertificateReminders.reschedule()
+                }
+
                 if let error = storage.loadError {
                     DispatchQueue.main.async {
                         UIAlertController.showAlertWithOk(
