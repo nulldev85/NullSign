@@ -42,8 +42,10 @@ struct AppearanceView: View {
 			if #available(iOS 18.0, *) {
 				NBSection(.localized("Library")) {
 					Toggle(.localized("Dynamic Icons"), isOn: $_shouldChangeIconsBasedOffStyle)
+						.settingsAnchor(.localized("Dynamic Icons"))
 					if #available(iOS 18.2, *) {
 						Toggle(.localized("Tinted Icons"), isOn: $_shouldTintIcons)
+							.settingsAnchor(.localized("Tinted Icons"))
 					}
 				}
 			}
@@ -63,8 +65,11 @@ struct AppearanceView: View {
 				.labelsHidden()
 				.pickerStyle(.inline)
 				Toggle(.localized("Show All Repos by Default"), isOn: $_sourcesTabShowAllReposDirectly)
+					.settingsAnchor(.localized("Show All Repos by Default"))
 				Toggle(.localized("Show Updates as Tab"), isOn: $_sourcesShowUpdatesAsTab)
+					.settingsAnchor(.localized("Show Updates as Tab"))
 				Toggle(.localized("Update Count Badge"), isOn: $_showSourcesUpdateBadge)
+					.settingsAnchor(.localized("Update Count Badge"))
 			} footer: {
 				Text(.localized("When enabled, the Apps tab shows all apps directly. Toggle off to manage repositories. The update count badge shows the number of available app updates on the Signer tab."))
 			}
@@ -72,6 +77,7 @@ struct AppearanceView: View {
 			if #available(iOS 19.0, *) {
 				NBSection(.localized("Experiments")) {
 					Toggle(.localized("Enable Liquid Glass"), isOn: $_ignoreSolariumLinkedOnCheck)
+						.settingsAnchor(.localized("Enable Liquid Glass"))
 				} footer: {
 					Text(.localized("This enables liquid glass for this app, this requires a restart of the app to take effect."))
 				}

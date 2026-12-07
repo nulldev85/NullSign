@@ -196,6 +196,7 @@ extension CertificatesView {
 		VStack(alignment: .leading, spacing: 8) {
 			Toggle(.localized("Expiry Reminders"), isOn: $_remindersEnabled)
 				.tint(NullSignStyle.accent)
+				.settingsAnchor(.localized("Expiry Reminders"))
 				.padding()
 				.background(
 					RoundedRectangle(cornerRadius: NBRadius.large)

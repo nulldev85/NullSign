@@ -20,6 +20,7 @@ struct SettingsView: View {
     @ObservedObject private var _appleTV = AppleTVManager.shared
     @AppStorage("Feather.installationMethod") private var _installationMethod = 0
     @State private var _isCertificatesPresenting = false
+    @State private var _search = ""
 
     // MARK: Fetch
     @FetchRequest(
@@ -39,22 +40,28 @@ struct SettingsView: View {
         NBNavigationView(.localized("Settings"), displayMode: .inline) {
             ScrollView {
                 VStack(spacing: 28) {
-                    NullSignIdentityCard(certificate: NullSignIdentity.activeCertificate(in: Array(_certificates))) {
-                        _isCertificatesPresenting = true
+                    NullSignSearchField(prompt: .localized("Search Settings"), text: $_search)
+
+                    if _query.isEmpty {
+                        NullSignIdentityCard(certificate: NullSignIdentity.activeCertificate(in: Array(_certificates))) {
+                            _isCertificatesPresenting = true
+                        }
+
+                        _signingSection
+                        _appSection
+                        _filesSection
+                        _maintenanceSection
+                        _aboutSection
+
+                        Text("Apps are signed on this device. Certificates and passwords never leave it.")
+                            .font(.roundedUI(.footnote))
+                            .foregroundStyle(NullSignStyle.faint)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 12)
+                    } else {
+                        _results
                     }
-
-                    _signingSection
-                    _appSection
-                    _filesSection
-                    _maintenanceSection
-                    _aboutSection
-
-                    Text("Apps are signed on this device. Certificates and passwords never leave it.")
-                        .font(.roundedUI(.footnote))
-                        .foregroundStyle(NullSignStyle.faint)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 12)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
@@ -67,6 +74,80 @@ struct SettingsView: View {
         }
         .tint(NullSignStyle.accent)
         .nullSignTypography()
+    }
+}
+
+// MARK: - Search
+extension SettingsView {
+    private var _query: String {
+        _search.trimmingCharacters(in: .whitespaces)
+    }
+
+    private var _pageMatches: [SettingsPage] {
+        SettingsPage.allCases.filter { $0.title.localizedCaseInsensitiveContains(_query) }
+    }
+
+    private var _settingMatches: [(page: SettingsPage, title: String)] {
+        SettingsPage.allCases.flatMap { page in
+            page.settings
+                .filter { $0.localizedCaseInsensitiveContains(_query) }
+                .map { (page, $0) }
+        }
+    }
+
+    @ViewBuilder
+    private var _results: some View {
+        if _pageMatches.isEmpty && _settingMatches.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(NullSignStyle.faint)
+                Text(verbatim: String.localized("No settings match “%@”.", arguments: _query))
+                    .font(.roundedUI(.subheadline))
+                    .foregroundStyle(NullSignStyle.muted)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 40)
+        } else {
+            if !_pageMatches.isEmpty {
+                NullSignSettingsSection(.localized("Pages")) {
+                    ForEach(Array(_pageMatches.enumerated()), id: \.offset) { index, page in
+                        if index > 0 { NullSignSettingsDivider() }
+                        _searchLink(SettingsRoute(page: page), title: page.title, detail: nil, systemImage: page.systemImage)
+                    }
+                }
+            }
+            if !_settingMatches.isEmpty {
+                NullSignSettingsSection(.localized("Settings")) {
+                    ForEach(Array(_settingMatches.enumerated()), id: \.offset) { index, match in
+                        if index > 0 { NullSignSettingsDivider() }
+                        _searchLink(
+                            SettingsRoute(page: match.page, focus: match.title),
+                            title: match.title,
+                            detail: match.page.title,
+                            systemImage: match.page.systemImage
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func _searchLink(_ route: SettingsRoute, title: String, detail: String?, systemImage: String) -> some View {
+        NavigationLink {
+            Group {
+                if let focus = route.focus {
+                    SettingsFocusedPage(page: route.page, focus: focus)
+                } else {
+                    route.page.destination
+                }
+            }
+            .nullSignPage()
+        } label: {
+            NullSignSettingsRow(title: title, detail: detail, systemImage: systemImage)
+        }
+        .buttonStyle(.plain)
     }
 }
 

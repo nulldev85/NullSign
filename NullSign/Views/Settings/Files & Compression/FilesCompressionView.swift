@@ -37,6 +37,7 @@ struct FilesCompressionView: View {
 
 			Section {
 				Toggle(.localized("Show Sheet when Exporting"), systemImage: "square.and.arrow.up", isOn: $_useShareSheet)
+					.settingsAnchor(.localized("Show Sheet when Exporting"))
 			} footer: {
 				Text(.localized("Toggling show sheet will present a share sheet after exporting to your files."))
 			}
@@ -44,6 +45,7 @@ struct FilesCompressionView: View {
 
 			Section {
 				Toggle(.localized("Remember Last Export Location"), systemImage: "clock.arrow.circlepath", isOn: $_useLastExportLocation)
+					.settingsAnchor(.localized("Remember Last Export Location"))
 			} footer: {
 				Text(.localized("Reopen the Save to Files picker at the last folder you used instead of always starting at the NullSign documents folder."))
 			}

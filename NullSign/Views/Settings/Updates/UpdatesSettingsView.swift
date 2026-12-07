@@ -90,6 +90,7 @@ struct UpdatesSettingsView: View {
 	private var _optionsSection: some View {
 		NBSection(.localized("Options")) {
 			Toggle(.localized("Automatic Update Checks"), isOn: $_autoCheck)
+				.settingsAnchor(.localized("Automatic Update Checks"))
 			Picker(.localized("Signing Certificate"), selection: $_certUUID) {
 				Text(.localized("Selected Certificate")).tag("")
 				ForEach(_certificates, id: \.objectID) { cert in

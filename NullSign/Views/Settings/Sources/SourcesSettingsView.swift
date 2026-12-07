@@ -51,11 +51,17 @@ struct SourcesSettingsView: View {
 					Text(.localized("Newest Version")).tag(true)
 				}
 				Toggle(.localized("Skip Choice for One Source"), isOn: $_singleSourceDirectly)
+					.settingsAnchor(.localized("Skip Choice for One Source"))
 				Toggle(.localized("Group by App"), isOn: $_groupsByApp)
+					.settingsAnchor(.localized("Group by App"))
 				Toggle(.localized("Show Update All"), isOn: $_showsUpdateAll)
+					.settingsAnchor(.localized("Show Update All"))
 				Toggle(.localized("Show in Library"), isOn: $_libraryShowsUpdates)
+					.settingsAnchor(.localized("Show in Library"))
 				Toggle(.localized("Check on Launch"), isOn: $_checksOnLaunch)
+					.settingsAnchor(.localized("Check on Launch"))
 				Toggle(.localized("Notify for Updates"), isOn: $_notifyForUpdates)
+					.settingsAnchor(.localized("Notify for Updates"))
 				if _notifyForUpdates && _updateNotifier.authorizationStatus == .denied {
 					Button {
 						if let url = URL(string: UIApplication.openSettingsURLString) {
