@@ -137,6 +137,12 @@ struct SigningView: View {
 					_temporaryOptions.resetPerApp(for: app)
 					appIcon = nil
 				}
+				ToolbarItem(placement: .topBarTrailing) {
+					SigningPresetsMenu(options: _temporaryOptions, icon: appIcon) { preset in
+						_temporaryOptions = preset.options
+						appIcon = preset.icon
+					}
+				}
 			}
 			.sheet(isPresented: $_isLogPresenting, onDismiss: {
 				_postSignAction?()

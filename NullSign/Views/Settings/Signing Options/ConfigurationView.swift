@@ -11,6 +11,7 @@ import NimbleViews
 // MARK: - View
 struct ConfigurationView: View {
 	@StateObject private var _optionsManager = OptionsManager.shared
+	@ObservedObject private var _presets = SigningPresetManager.shared
 	@AppStorage("RyukSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
 	@State var isRandomAlertPresenting = false
 	@State var randomString = ""
@@ -18,6 +19,16 @@ struct ConfigurationView: View {
 	// MARK: Body
     var body: some View {
 		NBList(.localized("Signing Options")) {
+            Section {
+                NavigationLink(destination: SigningPresetsView()) {
+                    Label(.localized("Presets"), systemImage: "square.stack")
+                }
+                .settingsAnchor(.localized("Presets"))
+                .badge(_presets.presets.count)
+            } footer: {
+                Text(.localized("Save signing settings and reuse them when signing."))
+            }
+            .listRowBackground(NullSignStyle.groupedSurface)
             Section {
                 NavigationLink(destination: ConfigurationDictView(
                     title: .localized("Display Names"),
@@ -27,6 +38,7 @@ struct ConfigurationView: View {
                 ) {
                     Label(.localized("Display Names"), systemImage: "character.cursor.ibeam")
                 }
+                .settingsAnchor(.localized("Display Names"))
                 NavigationLink(destination: ConfigurationDictView(
                         title: .localized("Identifiers"),
                         keyKind: .identifier,
@@ -35,12 +47,14 @@ struct ConfigurationView: View {
                 ) {
                     Label(.localized("Identifiers"), systemImage: "person.text.rectangle")
                 }
+                .settingsAnchor(.localized("Identifiers"))
             }footer: {
                 Text(.localized("This allows you to set rules for automatically replacing the Bundle ID/Display Name when signing an app."))
             }
             .listRowBackground(NullSignStyle.groupedSurface)
             Section {
                 Toggle(.localized("Show Logs While Signing"), systemImage: "text.alignleft", isOn: $_autoShowLogs)
+                    .settingsAnchor(.localized("Show Logs While Signing"))
             } footer: {
                 Text(.localized("Automatically open a live log console when signing starts. You can also open it from the Show Logs button while a sign is running."))
             }
@@ -49,6 +63,11 @@ struct ConfigurationView: View {
 		}
 		.dismissableKeyboard()
 		.toolbar {
+			ToolbarItem(placement: .topBarTrailing) {
+				SigningPresetsMenu(options: _optionsManager.options) { preset in
+					_optionsManager.options = _optionsManager.options.applyingShared(preset)
+				}
+			}
 			NBToolbarMenu(
 				systemImage: "character.textbox",
 				style: .icon,
