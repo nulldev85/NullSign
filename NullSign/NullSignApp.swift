@@ -80,6 +80,12 @@ struct NullSignApp: App {
                                 .zIndex(1)
                         }
 
+                        if !downloadManager.failedDownloads.isEmpty {
+                            FailedDownloadsHeaderView(downloadManager: downloadManager)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                                .zIndex(1)
+                        }
+
                         VariedTabbarView()
                             .environment(\.managedObjectContext, storage.context)
                             .environmentObject(tabSelection)
@@ -87,6 +93,7 @@ struct NullSignApp: App {
                             .zIndex(0)
                     }
                     .animation(.spring(response: 0.4, dampingFraction: 0.8), value: hasActiveDownloads)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.8), value: downloadManager.failedDownloads.isEmpty)
                 } else {
                     ZStack {
                         VariedTabbarView()

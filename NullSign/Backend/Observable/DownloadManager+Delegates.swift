@@ -51,7 +51,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 		} catch {
 			// Clean up like any other failure, or the download sits in the
 			// list looking stuck.
-			_fail(download, error: error as NSError, status: "❌ Download failed")
+			_fail(download, error: error as NSError, status: .localized("Download failed"))
 		}
 	}
 	
@@ -167,28 +167,33 @@ extension DownloadManager: URLSessionDownloadDelegate {
 		_fail(
 			download,
 			error: nsError,
-			status: cannotConnect ? "❌ Download failed - cannot connect to server" : "❌ Download failed"
+			status: cannotConnect ? .localized("Download failed, can't reach the server") : .localized("Download failed")
 		)
 	}
 
-	/// Tells the person, then takes the download out of the list and the
-	/// Live Activity.
+	/// Tells the person, then moves the download from the list and the Live
+	/// Activity to Failed, where it can be retried.
 	private func _fail(_ download: Download, error: NSError, status: String) {
-		if isAppInBackground {
-			sendCompletionNotification(for: download, status: status)
-		} else {
-			showUIErrorMessage(for: download, error: error)
+		let inBackground = isAppInBackground
+		if inBackground {
+			sendCompletionNotification(for: download, status: "❌ \(status)")
 		}
 
 		download.isActive = false
 
 		DispatchQueue.main.async {
+			if !inBackground {
+				UINotificationFeedbackGenerator().notificationOccurred(.error)
+				Toast.error(status)
+			}
+
 			self.allActivityDownloads.removeValue(forKey: download.id)
 			self.finishedDownloadingIDs.remove(download.id)
 
 			if let index = self.getDownloadIndex(by: download.id) {
 				self.downloads.remove(at: index)
 			}
+			self.record(download, error: error)
 
 			let remainingActiveDownloads = self.downloads.filter {
 				($0.progress > 0 && $0.progress < 1.0 && !$0.isPaused) ||

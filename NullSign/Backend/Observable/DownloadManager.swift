@@ -23,6 +23,8 @@ class DownloadManager: NSObject, ObservableObject {
 	weak var errorDelegate: ErrorDelegate?
 	
 	@Published var downloads: [Download] = []
+	/// The last few finished and failed downloads, newest first.
+	@Published var recent: [DownloadRecord] = []
 	@Published var currentDownloadSpeed: Int64 = 0
 
 	var manualDownloads: [Download] {
@@ -524,13 +526,15 @@ class DownloadManager: NSObject, ObservableObject {
 	
 	// MARK: - Public Methods
 	
-	func startDownload(from url: URL, id: String = UUID().uuidString, appName: String? = nil, appDescription: String? = nil) -> Download {
+	@discardableResult
+	func startDownload(from url: URL, id: String = UUID().uuidString, appName: String? = nil, appDescription: String? = nil, origin: AppOrigin? = nil) -> Download {
         if let existingDownload = downloads.first(where: { $0.url == url }) {
             resumeDownload(existingDownload)
             return existingDownload
         }
 
         let download = Download(id: id, url: url, appName: appName, appDescription: appDescription)
+        download.origin = origin
         download.isActive = true
 
 		let session = isAppInBackground ? _backgroundSession! : _foregroundSession!
@@ -573,6 +577,7 @@ class DownloadManager: NSObject, ObservableObject {
 		return download
 	}
 	
+	@discardableResult
 	func startArchive(from url: URL, id: String = UUID().uuidString, appName: String? = nil, completion: ((Error?) -> Void)? = nil) -> Download {
 		let download = Download(id: id, url: url, onlyArchiving: true, appName: appName)
 		download.isActive = true
@@ -599,7 +604,7 @@ class DownloadManager: NSObject, ObservableObject {
 						)
 					}
 
-					DispatchQueue.main.async { self.finishImport(of: download, succeeded: false) }
+					DispatchQueue.main.async { self.finishImport(of: download, error: error) }
 				case .success(let app):
 					DispatchQueue.main.async {
 						self.objectWillChange.send()
@@ -770,7 +775,7 @@ class DownloadManager: NSObject, ObservableObject {
 					)
 				}
 
-				DispatchQueue.main.async { self.finishImport(of: dl, succeeded: false) }
+				DispatchQueue.main.async { self.finishImport(of: dl, error: error) }
 			case .success(let app):
 				DispatchQueue.main.async {
 					self.objectWillChange.send()
@@ -803,7 +808,7 @@ class DownloadManager: NSObject, ObservableObject {
 
 				self.objectWillChange.send()
 				download.isSigning = false
-				self.finishImport(of: download, succeeded: true)
+				self.finishImport(of: download)
 			}
 			return
 		}
@@ -811,7 +816,7 @@ class DownloadManager: NSObject, ObservableObject {
 		let action = download.action ?? .current
 		guard action != .keep else {
 			if isAppInBackground { sendCompletionNotification(for: download, status: "✅ Added to Library") }
-			finishImport(of: download, succeeded: true)
+			finishImport(of: download)
 			return
 		}
 
@@ -834,7 +839,7 @@ class DownloadManager: NSObject, ObservableObject {
 
 			self.objectWillChange.send()
 			download.isSigning = false
-			self.finishImport(of: download, succeeded: true)
+			self.finishImport(of: download)
 		}
 	}
 
@@ -846,12 +851,13 @@ class DownloadManager: NSObject, ObservableObject {
 		}
 	}
 
-	private func finishImport(of download: Download, succeeded: Bool) {
+	private func finishImport(of download: Download, error: Error? = nil) {
 		download.isActive = false
 		endImport(for: download)
+		record(download, error: error)
 
 		// Drop from activity tracking only once archiving completes (not on download finish).
-		if succeeded {
+		if error == nil {
 			completedDownloadNames.append(download.fileName)
 			allActivityDownloads.removeValue(forKey: download.id)
 			finishedDownloadingIDs.remove(download.id)
@@ -890,8 +896,13 @@ extension DownloadManager {
 	) -> Download? {
 		guard let url = version.map(\.downloadURL) ?? app.currentDownloadUrl else { return nil }
 
-		let download = startDownload(from: url, id: app.currentUniqueId, appName: app.currentName, appDescription: app.localizedDescription)
-		download.origin = AppUpdateChecker.shared.origin(for: app, source: source, version: version)
+		let download = startDownload(
+			from: url,
+			id: app.currentUniqueId,
+			appName: app.currentName,
+			appDescription: app.localizedDescription,
+			origin: AppUpdateChecker.shared.origin(for: app, source: source, version: version)
+		)
 		download.action = action
 		return download
 	}
