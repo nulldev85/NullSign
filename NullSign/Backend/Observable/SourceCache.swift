@@ -2,8 +2,6 @@
 //  SourceCache.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import CryptoKit
@@ -30,8 +28,8 @@ enum SourceCache {
 		}
 	}
 
-	static let enabledKey = "RyukSign.cacheSources"
-	static let refreshKey = "RyukSign.sourceRefresh"
+	static let enabledKey = "NullSign.cacheSources"
+	static let refreshKey = "NullSign.sourceRefresh"
 
 	static var isEnabled: Bool {
 		UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true

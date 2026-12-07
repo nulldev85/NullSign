@@ -2,8 +2,6 @@
 //  Options+Resolve.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 
@@ -85,7 +83,7 @@ extension Options {
 		switch ppqProtection {
 		case .disabled: return nil
 		case .default: return "\(identifier).\(ppqString)"
-		case .ryuk: return "\(Options._ppqTransform(identifier)).\(ppqString)"
+		case .nullsign: return "\(Options._ppqTransform(identifier)).\(ppqString)"
 		}
 	}
 

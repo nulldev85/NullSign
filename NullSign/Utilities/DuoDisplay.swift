@@ -2,8 +2,6 @@
 //  DuoDisplay.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import UIKit
 

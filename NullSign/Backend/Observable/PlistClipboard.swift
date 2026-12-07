@@ -2,8 +2,6 @@
 //  PlistClipboard.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 

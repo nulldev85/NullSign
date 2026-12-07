@@ -2,8 +2,6 @@
 //  BatchJobRunner.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import SwiftUI

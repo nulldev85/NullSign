@@ -63,11 +63,11 @@ struct AppUpdate: Identifiable, Sendable {
 @MainActor
 final class AppUpdateChecker: ObservableObject {
 	static let shared = AppUpdateChecker()
-	static let newestKey = "RyukSign.updateToNewest"
-	static let singleSourceKey = "RyukSign.updateSingleSourceDirectly"
-	static let launchCheckKey = "RyukSign.checkUpdatesOnLaunch"
-	static let groupKey = "RyukSign.groupUpdatesByApp"
-	static let updateAllKey = "RyukSign.showsUpdateAll"
+	static let newestKey = "NullSign.updateToNewest"
+	static let singleSourceKey = "NullSign.updateSingleSourceDirectly"
+	static let launchCheckKey = "NullSign.checkUpdatesOnLaunch"
+	static let groupKey = "NullSign.groupUpdatesByApp"
+	static let updateAllKey = "NullSign.showsUpdateAll"
 
 	@Published private(set) var updates: [AppUpdate] = []
 	@Published private(set) var pins: [String: AppOrigin]
@@ -80,7 +80,7 @@ final class AppUpdateChecker: ObservableObject {
 	private var _cancellables = Set<AnyCancellable>()
 	private let _trigger = PassthroughSubject<Void, Never>()
 
-	private static let _pinsKey = "RyukSign.updatePins"
+	private static let _pinsKey = "NullSign.updatePins"
 
 	var updateCount: Int { updates.count }
 

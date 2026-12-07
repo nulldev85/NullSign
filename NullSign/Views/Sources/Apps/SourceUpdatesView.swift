@@ -2,8 +2,6 @@
 //  SourceUpdatesView.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import NukeUI

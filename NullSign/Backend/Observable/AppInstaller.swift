@@ -2,8 +2,6 @@
 //  AppInstaller.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Combine
 import Foundation
@@ -608,7 +606,7 @@ final class AppInstaller: ObservableObject {
 		completion?(result)
 	}
 
-	static let detectsRejectionKey = "RyukSign.detectFailedInstalls"
+	static let detectsRejectionKey = "NullSign.detectFailedInstalls"
 
 	private static var detectsRejection: Bool {
 		UserDefaults.standard.object(forKey: detectsRejectionKey) as? Bool ?? true

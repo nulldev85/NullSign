@@ -2,8 +2,6 @@
 //  DocumentPicker.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import UIKit
 import UniformTypeIdentifiers
@@ -29,7 +27,7 @@ enum DocumentPicker {
 	static func export(_ urls: [URL], onFinish: (() -> Void)? = nil) {
 		guard !urls.isEmpty else { return }
 		let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
-		picker.directoryURL = UserDefaults.standard.bool(forKey: "RyukSign.useLastExportLocation")
+		picker.directoryURL = UserDefaults.standard.bool(forKey: "NullSign.useLastExportLocation")
 			? nil
 			: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
 		_present(picker, folder: nil) { _ in onFinish?() }

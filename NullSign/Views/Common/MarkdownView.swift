@@ -2,8 +2,6 @@
 //  MarkdownView.swift
 //  NullSign
 //
-//  Created by Ryuk on 05.07.2026.
-//
 
 import SwiftUI
 

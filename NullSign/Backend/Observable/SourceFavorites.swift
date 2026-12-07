@@ -2,15 +2,13 @@
 //  SourceFavorites.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 
 final class SourceFavorites: ObservableObject {
 	static let shared = SourceFavorites()
 
-	private static let _key = "RyukSign.favoriteSources"
+	private static let _key = "NullSign.favoriteSources"
 
 	@Published private(set) var identifiers: Set<String>
 

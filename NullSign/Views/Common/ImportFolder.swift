@@ -2,8 +2,6 @@
 //  ImportFolder.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import UniformTypeIdentifiers
@@ -20,8 +18,8 @@ enum ImportFolder: String, CaseIterable, Identifiable {
 
 	var id: String { rawValue }
 
-	var bookmarkKey: String { "RyukSign.importFolderBookmark.\(rawValue)" }
-	var nameKey: String { "RyukSign.importFolderName.\(rawValue)" }
+	var bookmarkKey: String { "NullSign.importFolderBookmark.\(rawValue)" }
+	var nameKey: String { "NullSign.importFolderName.\(rawValue)" }
 
 	var title: String {
 		switch self {

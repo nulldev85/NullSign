@@ -2,8 +2,6 @@
 //  ArchiveEngine.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import Zip
@@ -13,7 +11,7 @@ enum ArchiveBackend: Int, CaseIterable {
 	case zip
 	case zipFoundation
 
-	static let storageKey = "RyukSign.archiveBackend"
+	static let storageKey = "NullSign.archiveBackend"
 
 	static var current: ArchiveBackend {
 		ArchiveBackend(rawValue: UserDefaults.standard.integer(forKey: storageKey)) ?? .zip

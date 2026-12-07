@@ -2,8 +2,6 @@
 //  Error+message.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 

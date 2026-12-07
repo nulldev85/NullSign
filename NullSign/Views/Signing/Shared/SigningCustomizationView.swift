@@ -2,8 +2,6 @@
 //  SigningCustomizationView.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import PhotosUI

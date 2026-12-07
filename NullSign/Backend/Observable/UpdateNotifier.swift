@@ -18,7 +18,7 @@ final class UpdateNotifier: ObservableObject {
 	static let enabledKey = "NullSign.notifyForAppUpdates"
 	static let actionKey = "nullsignAction"
 	static let openUpdatesAction = "openUpdates"
-	static let backgroundRefreshID = "ryuk.app.Feather.background.refresh"
+	static let backgroundRefreshID = "com.elmat.NullSign.background.refresh"
 
 	private static let _notifiedKey = "NullSign.notifiedUpdateVersions.v1"
 	private static let _selfKey = "__nullsign_self__"

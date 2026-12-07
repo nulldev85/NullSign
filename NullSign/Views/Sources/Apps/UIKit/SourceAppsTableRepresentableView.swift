@@ -47,7 +47,7 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
     
     private var _news: [ASRepository.News] {
         if sources.count == 1 { return sources[0].news ?? [] }
-        guard UserDefaults.standard.object(forKey: "RyukSign.sourcesCombinedNews") as? Bool ?? true else { return [] }
+        guard UserDefaults.standard.object(forKey: "NullSign.sourcesCombinedNews") as? Bool ?? true else { return [] }
 
         var seen = Set<String>()
         let all = sources.flatMap { $0.news ?? [] }.filter { seen.insert($0.id).inserted }

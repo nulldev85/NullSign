@@ -6,10 +6,10 @@
 	<string>NullSign</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>ryuk.app.Feather.background.download</string>
-		<string>ryuk.app.Feather.background.download.continued</string>
-		<string>ryuk.app.Feather.background.maintenance</string>
-		<string>ryuk.app.Feather.background.refresh</string>
+		<string>com.elmat.NullSign.background.download</string>
+		<string>com.elmat.NullSign.background.download.continued</string>
+		<string>com.elmat.NullSign.background.maintenance</string>
+		<string>com.elmat.NullSign.background.refresh</string>
 	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
@@ -94,7 +94,7 @@
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.ryuksign.backup</string>
+				<string>com.nullsign.backup</string>
 			</array>
 		</dict>
 	</array>
@@ -176,13 +176,12 @@
 				<string>BACKUP</string>
 			</dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.ryuksign.backup</string>
+			<string>com.nullsign.backup</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
 					<string>nullsignbackup</string>
-					<string>ryukbackup</string>
 				</array>
 				<key>public.mime-type</key>
 				<array>

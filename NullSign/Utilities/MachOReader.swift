@@ -2,8 +2,6 @@
 //  MachOReader.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 

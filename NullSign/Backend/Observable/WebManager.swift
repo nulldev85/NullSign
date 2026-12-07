@@ -47,7 +47,7 @@ final class WebManager: ObservableObject {
 		self.port = defaults.object(forKey: "Feather.webManager.port") as? Int ?? 8080
 		self.requireAuth = defaults.bool(forKey: "Feather.webManager.auth")
 		let storedUser = defaults.string(forKey: "Feather.webManager.user")
-		self.username = storedUser == nil || storedUser == "ryuk" ? "nullsign" : storedUser!
+		self.username = storedUser ?? "nullsign"
 		self.password = defaults.string(forKey: "Feather.webManager.pass") ?? ""
 		self.keepAlive = defaults.bool(forKey: "Feather.webManager.keepAlive")
 

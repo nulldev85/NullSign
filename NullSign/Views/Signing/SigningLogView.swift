@@ -2,8 +2,6 @@
 //  SigningLogView.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import NimbleViews

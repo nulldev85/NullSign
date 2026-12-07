@@ -2,8 +2,6 @@
 //  BackupManager.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import Zip
@@ -150,7 +148,7 @@ final class BackupManager {
 	}
 
 	/// Backs up any key in the app's namespaces; only device/install-specific keys are excluded.
-	private static let _settingPrefixes = ["Feather.", "feather.", "RyukSign.", "NullSign.", "signing_options"]
+	private static let _settingPrefixes = ["Feather.", "feather.", "NullSign.", "signing_options"]
 	private static let _settingDenylist: Set<String> = [
 		"NullSign.installedAppRecords.v1",    // what's on this device, not settings
 		"NullSign.dismissedInstalledIDs.v1",
@@ -160,8 +158,8 @@ final class BackupManager {
 		Storage.selectedCertificateKey,      // restored from the manifest only when that cert comes back
 		"feather.selectedCert",              // positions from older builds mean nothing here
 		"Feather.selfUpdateCertIndex",
-		"RyukSign.defaultImportFolderName",
-		"RyukSign.defaultImportFolderBookmark", // security-scoped, dead on another install
+		"NullSign.defaultImportFolderName",
+		"NullSign.defaultImportFolderBookmark", // security-scoped, dead on another install
 		"Feather.downloadBubblePositionX",
 		"Feather.downloadBubblePositionY",
 	]
@@ -186,7 +184,7 @@ final class BackupManager {
 	}
 
 	func makeBackup(password: String, components: BackupComponents) async throws -> URL {
-		let staging = _fm.uniqueTemporaryDirectory("RyukBackup")
+		let staging = _fm.uniqueTemporaryDirectory("NullSignBackup")
 		try _fm.createDirectory(at: staging, withIntermediateDirectories: true)
 		defer { try? _fm.removeItem(at: staging) }
 
@@ -267,7 +265,7 @@ final class BackupManager {
 		encoder.outputFormatting = [.prettyPrinted]
 		try encoder.encode(manifest).write(to: staging.appendingPathComponent("manifest.json"))
 
-		let packDir = _fm.uniqueTemporaryDirectory("RyukBackupPack")
+		let packDir = _fm.uniqueTemporaryDirectory("NullSignBackupPack")
 		try _fm.createDirectory(at: packDir, withIntermediateDirectories: true)
 		defer { try? _fm.removeItem(at: packDir) }
 		let packURL = packDir.appendingPathComponent("pack.zip")
@@ -277,7 +275,7 @@ final class BackupManager {
 			return try BackupCrypto.seal(try Data(contentsOf: packURL), password: password)
 		}.value
 
-		let outDir = _fm.uniqueTemporaryDirectory("RyukBackupOut")
+		let outDir = _fm.uniqueTemporaryDirectory("NullSignBackupOut")
 		try _fm.createDirectory(at: outDir, withIntermediateDirectories: true)
 		let file = outDir.appendingPathComponent("NullSign-Backup-\(Self._stamp()).nullsignbackup")
 		try packed.write(to: file)
@@ -286,7 +284,7 @@ final class BackupManager {
 
 	func open(_ url: URL, password: String) async throws -> BackupArchive {
 		let data = try Data(contentsOf: url)
-		let work = _fm.uniqueTemporaryDirectory("RyukRestore")
+		let work = _fm.uniqueTemporaryDirectory("NullSignRestore")
 		try _fm.createDirectory(at: work, withIntermediateDirectories: true)
 
 		do {
@@ -363,7 +361,10 @@ final class BackupManager {
 			let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
 		{
 			var added = 0
-			for (key, value) in dict where Self.isBackupableSettingKey(key) {
+			for (storedKey, value) in dict {
+				// Backups from earlier builds can carry settings under an older prefix.
+				let key = SettingsMigration.modernKey(for: storedKey) ?? storedKey
+				guard Self.isBackupableSettingKey(key) else { continue }
 				UserDefaults.standard.set(value, forKey: key)
 				added += 1
 			}

@@ -2,8 +2,6 @@
 //  AdaptiveSheetSizing.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 

@@ -2,8 +2,6 @@
 //  SourcesSettingsView.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import UIKit
@@ -13,10 +11,10 @@ struct SourcesSettingsView: View {
 	@AppStorage(SourceCache.enabledKey) private var _cacheEnabled = true
 	@AppStorage(SourceCache.refreshKey) private var _refresh = SourceCache.Refresh.halfHour.rawValue
 
-	@AppStorage("RyukSign.sourcesShowAppCount") private var _showsAppCount = true
-	@AppStorage("RyukSign.sourcesCombinedNews") private var _combinedNews = true
+	@AppStorage("NullSign.sourcesShowAppCount") private var _showsAppCount = true
+	@AppStorage("NullSign.sourcesCombinedNews") private var _combinedNews = true
 	@AppStorage(AppUpdateChecker.newestKey) private var _updateToNewest = false
-	@AppStorage("RyukSign.libraryShowsUpdates") private var _libraryShowsUpdates = true
+	@AppStorage("NullSign.libraryShowsUpdates") private var _libraryShowsUpdates = true
 	@AppStorage(AppUpdateChecker.singleSourceKey) private var _singleSourceDirectly = true
 	@AppStorage(AppUpdateChecker.groupKey) private var _groupsByApp = true
 	@AppStorage(AppUpdateChecker.updateAllKey) private var _showsUpdateAll = true

@@ -2,8 +2,6 @@
 //  TweakDetailView.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import UIKit

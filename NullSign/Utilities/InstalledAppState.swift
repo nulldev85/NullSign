@@ -2,8 +2,6 @@
 //  InstalledAppState.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 

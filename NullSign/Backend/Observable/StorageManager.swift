@@ -2,8 +2,6 @@
 //  StorageManager.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import Nuke

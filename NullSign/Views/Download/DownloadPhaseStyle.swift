@@ -2,8 +2,6 @@
 //  DownloadPhaseStyle.swift
 //  NullSign
 //
-//  Created by Ryuk on 24.08.2026.
-//
 
 import SwiftUI
 import NimbleExtensions

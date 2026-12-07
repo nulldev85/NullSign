@@ -18,7 +18,7 @@ struct SigningView: View {
 	@State private var _isLogPresenting = false
 	@State private var _postSignAction: (() -> Void)? = nil
 	@State var appIcon: UIImage?
-	@AppStorage("RyukSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
+	@AppStorage("NullSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
 	@Environment(\.horizontalSizeClass) private var _sizeClass
 
 	// MARK: Fetch

@@ -2,8 +2,6 @@
 //  BackupCrypto.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import CryptoKit
@@ -11,8 +9,8 @@ import CommonCrypto
 import NimbleExtensions
 
 enum BackupCrypto {
-	private static let magic = Data("RYUKBK1\n".utf8)
-	private static let plainMagic = Data("RYUKBK0\n".utf8)
+	private static let magic = Data("NULLBK1\n".utf8)
+	private static let plainMagic = Data("NULLBK0\n".utf8)
 	private static let saltCount = 16
 	private static let iterations = 200_000
 
@@ -32,10 +30,18 @@ enum BackupCrypto {
 		}
 	}
 
+	/// Backups from earlier builds carry a different four-letter tag before "BK"; the rest of the format is identical.
+	private static func _hasHeader(_ data: Data, version: Character) -> Bool {
+		let header = Array(data.prefix(magic.count))
+		guard header.count == magic.count else { return false }
+		return header[0..<4].allSatisfy { (0x41...0x5A).contains($0) }
+			&& header[4...].elementsEqual("BK\(version)\n".utf8)
+	}
+
 	static func isEncrypted(_ url: URL) -> Bool {
 		guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
 		defer { try? handle.close() }
-		return (try? handle.read(upToCount: magic.count)) == magic
+		return (try? handle.read(upToCount: magic.count)).map { _hasHeader($0, version: "1") } ?? false
 	}
 
 	static func seal(_ plaintext: Data, password: String) throws -> Data {
@@ -50,10 +56,10 @@ enum BackupCrypto {
 	}
 
 	static func unseal(_ data: Data, password: String) throws -> Data {
-		if data.prefix(plainMagic.count) == plainMagic {
+		if _hasHeader(data, version: "0") {
 			return data.dropFirst(plainMagic.count)
 		}
-		guard data.count > magic.count + saltCount, data.prefix(magic.count) == magic else {
+		guard data.count > magic.count + saltCount, _hasHeader(data, version: "1") else {
 			throw Failure.badFormat
 		}
 		guard !password.isEmpty else { throw Failure.passwordRequired }

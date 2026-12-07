@@ -2,8 +2,6 @@
 //  LogPresentation.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import UIKit
 

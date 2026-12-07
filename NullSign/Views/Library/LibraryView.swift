@@ -24,7 +24,7 @@ struct LibraryView: View {
     @ObservedObject private var _installedTracker = InstalledAppsTracker.shared
     @Environment(\.scenePhase) private var _scenePhase
     @State private var _selfUpdateNotes: SelfUpdateRelease?
-    @AppStorage("RyukSign.libraryShowsUpdates") private var _showsUpdates = true
+    @AppStorage("NullSign.libraryShowsUpdates") private var _showsUpdates = true
     @Environment(\.accessibilityReduceMotion) private var _reduceMotion
     @State private var _updateRoute: UpdateRoute?
 

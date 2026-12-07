@@ -41,6 +41,7 @@ struct NullSignApp: App {
     }
     
     init() {
+        SettingsMigration.runIfNeeded()
         UserDefaults.standard.register(defaults: [
             "Feather.serverMethod": 0, // Fully Local signing
             "Feather.backgroundDownloadHeaderStartState": "collapsed",
@@ -501,7 +502,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
         if #available(iOS 19.0, *) {
             // BGContinuedProcessingTask: user-initiated download that starts foreground, continues backgrounded.
             BGTaskScheduler.shared.register(
-                forTaskWithIdentifier: "ryuk.app.Feather.background.download.continued",
+                forTaskWithIdentifier: "com.elmat.NullSign.background.download.continued",
                 using: nil
             ) { task in
                 guard let continuedTask = task as? BGContinuedProcessingTask else { return }
@@ -511,14 +512,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 
         // BGProcessingTask: scheduled background downloads (iOS 16+).
         BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: "ryuk.app.Feather.background.download",
+            forTaskWithIdentifier: "com.elmat.NullSign.background.download",
             using: nil
         ) { task in
             self._handleBackgroundDownload(task: task as! BGProcessingTask)
         }
 
         BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: "ryuk.app.Feather.background.refresh",
+            forTaskWithIdentifier: "com.elmat.NullSign.background.refresh",
             using: nil
         ) { task in
             self._handleBackgroundRefresh(task: task as! BGAppRefreshTask)
@@ -603,7 +604,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
     }
 
     func _scheduleBackgroundDownloadTask() {
-        let request = BGProcessingTaskRequest(identifier: "ryuk.app.Feather.background.download")
+        let request = BGProcessingTaskRequest(identifier: "com.elmat.NullSign.background.download")
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
         request.earliestBeginDate = Date(timeIntervalSinceNow: 1)
@@ -625,7 +626,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 
         let count = activeDownloads.count
         let request = BGContinuedProcessingTaskRequest(
-            identifier: "ryuk.app.Feather.background.download.continued",
+            identifier: "com.elmat.NullSign.background.download.continued",
             title: "Downloading Apps",
             subtitle: "Processing \(count) item(s)"
         )

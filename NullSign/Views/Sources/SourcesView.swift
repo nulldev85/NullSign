@@ -28,8 +28,8 @@ struct SourcesView: View {
 
 	@AppStorage("Feather.sourcesTabShowAllReposDirectly")
 	private var _sourcesTabShowAllReposDirectly: Bool = false
-	@AppStorage("RyukSign.sourcesSort") private var _sort: SourceSort = .name
-	@AppStorage("RyukSign.sourcesSortAscending") private var _sortAscending = true
+	@AppStorage("NullSign.sourcesSort") private var _sort: SourceSort = .name
+	@AppStorage("NullSign.sourcesSortAscending") private var _sortAscending = true
 	@ObservedObject private var _favorites = SourceFavorites.shared
 
 	/// Sources not excluded from "All Repositories"

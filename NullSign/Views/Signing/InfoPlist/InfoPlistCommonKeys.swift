@@ -2,8 +2,6 @@
 //  InfoPlistCommonKeys.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 

@@ -260,14 +260,20 @@ struct Options: Codable, Equatable {
 		/// Feather method: append ppqString to the untouched identifier
 		case `default`
 		/// NullSign method: prefix with "null", replace known keywords, append ppqString
-		case ryuk = "Ryuk"
+		case nullsign = "NullSign"
 
 		var localizedDescription: String {
 			switch self {
 			case .disabled: .localized("Disabled")
 			case .default: "Feather"
-			case .ryuk: "NullSign"
+			case .nullsign: "NullSign"
 			}
+		}
+
+		init(from decoder: Decoder) throws {
+			let raw = try decoder.singleValueContainer().decode(String.self)
+			// Earlier builds saved the NullSign method under a different name.
+			self = Self(rawValue: raw) ?? .nullsign
 		}
 	}
 	

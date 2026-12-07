@@ -2,8 +2,6 @@
 //  InstallCleanup.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import UIKit
 import NimbleExtensions
@@ -49,9 +47,9 @@ enum InstallCleanup {
 
 		var key: String {
 			switch self {
-			case .older: "RyukSign.cleanupOlderVersions"
-			case .same: "RyukSign.cleanupSameVersion"
-			case .newer: "RyukSign.cleanupNewerVersions"
+			case .older: "NullSign.cleanupOlderVersions"
+			case .same: "NullSign.cleanupSameVersion"
+			case .newer: "NullSign.cleanupNewerVersions"
 			}
 		}
 
@@ -89,8 +87,8 @@ enum InstallCleanup {
 
 	static let deleteKey = "Feather.deleteAppAfterInstall"
 	static let clearCacheKey = "Feather.clearCacheAfterInstall"
-	static let otherVersionsKey = "RyukSign.olderVersionsAfterInstall"
-	static let otherVersionsScopeKey = "RyukSign.olderVersionsScope"
+	static let otherVersionsKey = "NullSign.olderVersionsAfterInstall"
+	static let otherVersionsScopeKey = "NullSign.olderVersionsScope"
 	private static let pendingKey = "Feather.installCleanupPending"
 
 	// Persisted so a kill before flush() still cleans up.

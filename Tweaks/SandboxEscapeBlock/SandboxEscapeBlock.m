@@ -1,8 +1,6 @@
 //
 //  SandboxEscapeBlock.m
-//  RyukSign
-//
-//  Created by Ryuk
+//  NullSign
 //
 //  refuse App Group symlinks and container query domains that lead out of the container
 //

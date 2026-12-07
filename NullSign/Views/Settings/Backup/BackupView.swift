@@ -2,8 +2,6 @@
 //  BackupView.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import NimbleViews
@@ -36,7 +34,7 @@ struct BackupView: View {
 
 			Section {
 				Button {
-					DocumentPicker.open([.ryukBackup], folder: .backups) { urls in
+					DocumentPicker.open([.nullsignBackup, .data], folder: .backups) { urls in
 						guard let url = urls.first else { return }
 						_pendingImportURL = url
 						_password = ""

@@ -2,8 +2,6 @@
 //  AppOrigins.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 
@@ -19,7 +17,7 @@ struct AppOrigin: Codable, Hashable, Sendable {
 
 final class AppOrigins: @unchecked Sendable {
 	static let shared = AppOrigins()
-	static let didChange = Notification.Name("RyukSign.appOriginsChanged")
+	static let didChange = Notification.Name("NullSign.appOriginsChanged")
 
 	private let _lock = NSLock()
 	private var _origins: [String: AppOrigin]

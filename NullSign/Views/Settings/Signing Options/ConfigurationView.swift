@@ -13,7 +13,7 @@ struct ConfigurationView: View {
 	@StateObject private var _optionsManager = OptionsManager.shared
 	@ObservedObject private var _presets = SigningPresetManager.shared
 	@AppStorage(Storage.libraryIdentifiersKey) private var _libraryIdentifiers: Bool = true
-	@AppStorage("RyukSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
+	@AppStorage("NullSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
 	@State var isRandomAlertPresenting = false
 	@State var randomString = ""
 	

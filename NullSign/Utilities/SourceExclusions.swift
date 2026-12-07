@@ -2,15 +2,13 @@
 //  SourceExclusions.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 
 /// Sources hidden from All Apps. They stay saved and can still be opened on
 /// their own.
 enum SourceExclusions {
-	private static let _key = "RyukSign.excludedSourceIdentifiers"
+	private static let _key = "NullSign.excludedSourceIdentifiers"
 
 	/// Identifiers of the sources hidden from All Apps.
 	static var identifiers: Set<String> {

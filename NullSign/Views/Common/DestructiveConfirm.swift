@@ -2,8 +2,6 @@
 //  DestructiveConfirm.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import UIKit
 import NimbleExtensions

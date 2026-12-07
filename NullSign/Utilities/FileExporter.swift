@@ -2,8 +2,6 @@
 //  FileExporter.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import Zip

@@ -2,8 +2,6 @@
 //  SelfUpdateManager.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import Foundation
 import CoreData

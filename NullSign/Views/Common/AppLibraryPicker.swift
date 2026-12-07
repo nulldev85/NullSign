@@ -2,8 +2,6 @@
 //  AppLibraryPicker.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import SwiftUI
 import CoreData

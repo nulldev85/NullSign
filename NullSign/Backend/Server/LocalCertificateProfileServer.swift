@@ -2,8 +2,6 @@
 //  LocalCertificateProfileServer.swift
 //  NullSign
 //
-//  Created by Ryuk
-//
 
 import UIKit
 import Vapor

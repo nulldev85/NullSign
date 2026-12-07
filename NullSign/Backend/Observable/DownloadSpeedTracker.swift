@@ -2,8 +2,6 @@
 //  DownloadSpeedTracker.swift
 //  NullSign
 //
-//  Created by Ryuk on 22.08.2026.
-//
 
 import Foundation
 

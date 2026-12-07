@@ -21,13 +21,18 @@ enum FileLogger {
 		return _fm.logs.appendingPathComponent("nullsign.log")
 	}
 
-	/// Logs from before the rename move over once, so nothing is lost.
+	/// Logs written under an earlier "<name>sign.log" file name move over once, so nothing is lost.
 	private static let _renamedOldLogs: Void = {
-		for (old, new) in [("ryuksign.log", "nullsign.log"), ("ryuksign.1.log", "nullsign.1.log")] {
-			let from = _fm.logs.appendingPathComponent(old)
-			let to = _fm.logs.appendingPathComponent(new)
-			if _fm.fileExists(atPath: from.path), !_fm.fileExists(atPath: to.path) {
-				try? _fm.moveItem(at: from, to: to)
+		let names = (try? _fm.contentsOfDirectory(atPath: _fm.logs.path)) ?? []
+		for old in names where !old.hasPrefix("nullsign") {
+			for suffix in ["sign.log", "sign.1.log"] where old.hasSuffix(suffix) {
+				let stem = old.dropLast(suffix.count)
+				guard !stem.isEmpty, stem.allSatisfy(\.isLetter) else { continue }
+				let from = _fm.logs.appendingPathComponent(old)
+				let to = _fm.logs.appendingPathComponent("null" + suffix)
+				if !_fm.fileExists(atPath: to.path) {
+					try? _fm.moveItem(at: from, to: to)
+				}
 			}
 		}
 	}()
