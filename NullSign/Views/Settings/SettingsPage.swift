@@ -90,8 +90,7 @@ enum SettingsPage: CaseIterable {
 		case .updates: ["Automatic Update Checks"]
 		case .filesCompression: ["Show Sheet when Exporting", "Remember Last Export Location"]
 		case .storage: ["Free Up Space", "Automatic Cleanup"]
-		case .installation: ["Auto-Connect LocalDevVPN"]
-		case .tweaks, .appleTV, .tabBar, .notifications, .webManager, .logs, .backup, .reset, .about: []
+		case .tweaks, .installation, .appleTV, .tabBar, .notifications, .webManager, .logs, .backup, .reset, .about: []
 		}
 		return keys.map { .localized($0) }
 	}

@@ -23,8 +23,6 @@ final class AppInstaller: ObservableObject {
 	/// Set once an Apple TV install has sat on "Installing" for a while, so
 	/// the card can say how to get it moving.
 	@Published var appleTVIsStalled = false
-	/// Set while NullSign waits for LocalDevVPN to connect before a pairing-file install.
-	@Published private(set) var isAwaitingVPN = false
 
 	private let _isSharing: Bool
 	/// tvOS apps install on the paired Apple TV over Wi-Fi, whatever method
@@ -389,7 +387,6 @@ final class AppInstaller: ObservableObject {
 					HeartbeatManager.shared.usePhoneTarget()
 					HeartbeatManager.shared.start(true)
 				}
-				try await _awaitLoopbackVPN()
 				try await InstallationProxy(viewModel: viewModel)
 					.install(at: packageUrl, suspend: app.identifier == Bundle.main.bundleIdentifier!)
 			} else {
@@ -398,16 +395,6 @@ final class AppInstaller: ObservableObject {
 		} catch {
 			_progressTask?.cancel()
 			_finish(.failure(error))
-		}
-	}
-
-	/// Opens LocalDevVPN when it's off and waits for it, so the install doesn't fail on a dead tunnel.
-	private func _awaitLoopbackVPN() async throws {
-		guard LoopbackVPN.shouldAutoConnect else { return }
-		isAwaitingVPN = true
-		defer { isAwaitingVPN = false }
-		guard await LoopbackVPN.ensureConnected() else {
-			throw Self.error(LoopbackVPN.notConnectedMessage)
 		}
 	}
 

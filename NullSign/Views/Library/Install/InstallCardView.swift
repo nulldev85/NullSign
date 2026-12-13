@@ -41,7 +41,6 @@ struct InstallCardView: View {
 				viewModel: installer.viewModel,
 				upcoming: upcoming,
 				appleTVIsStalled: installer.appleTVIsStalled,
-				isAwaitingVPN: installer.isAwaitingVPN,
 				onCancel: onCancel
 			)
 		}
@@ -75,7 +74,6 @@ private struct InstallStatusView: View {
 	@ObservedObject var viewModel: InstallerStatusViewModel
 	var upcoming: [AnyApp]
 	var appleTVIsStalled = false
-	var isAwaitingVPN = false
 	var onCancel: () -> Void
 
 	@State private var _isShowingError = false
@@ -143,10 +141,7 @@ private struct InstallStatusView: View {
 
 	@ViewBuilder
 	private func _status() -> some View {
-		Label(
-			isAwaitingVPN ? .localized("Connecting to LocalDevVPN") : viewModel.statusLabel,
-			systemImage: isAwaitingVPN ? "network" : viewModel.statusImage
-		)
+		Label(viewModel.statusLabel, systemImage: viewModel.statusImage)
 			.foregroundStyle(_statusColor)
 			.font(.roundedUI(.body, weight: .semibold))
 			.padding()

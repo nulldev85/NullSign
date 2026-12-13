@@ -247,10 +247,7 @@ private struct BatchInstallStatusView: View {
 			ProgressView(value: viewModel.overallProgress)
 				.animation(.smooth, value: viewModel.overallProgress)
 
-			Label(
-				installer.isAwaitingVPN ? .localized("Connecting to LocalDevVPN") : viewModel.statusLabel,
-				systemImage: installer.isAwaitingVPN ? "network" : viewModel.statusImage
-			)
+			Label(viewModel.statusLabel, systemImage: viewModel.statusImage)
 				.font(.subheadline)
 				.foregroundStyle(.secondary)
 				.labelStyle(.titleAndIcon)
