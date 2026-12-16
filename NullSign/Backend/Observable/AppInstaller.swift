@@ -192,9 +192,9 @@ final class AppInstaller: ObservableObject {
 			method,
 			bundleID: bundleID,
 			checkBeforeCopy: checkBeforeCopy,
-			onBeforeCopy: checkBeforeCopy ? { [weak self] before in
-				Task { @MainActor in self?._tvCopyBefore = .some(before) }
-			} : nil,
+			onBeforeCopy: { [weak self] before in
+				_ = Task { @MainActor in self?._tvCopyBefore = .some(before) }
+			},
 			onUpload: { [weak self] value in Task { @MainActor in self?.viewModel.updateUploadProgress(value) } },
 			onInstalling: { [weak self] in Task { @MainActor in self?.viewModel.updateStatus(.installing) } },
 			onProgress: { [weak self] value in Task { @MainActor in self?.viewModel.updateInstallProgress(value) } }
