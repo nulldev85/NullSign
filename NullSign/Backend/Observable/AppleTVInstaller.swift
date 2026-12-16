@@ -39,10 +39,13 @@ enum AppleTVInstaller {
 	/// tvOS's afcd or the underlying userspace TCP stack.
 	private static let _maxUploadWorkers = 4
 
-	/// Files larger than this use a single bulk lane so at most one large
-	/// write (~1 MiB window) is in flight at a time over jktcp, avoiding
-	/// retransmissions on slower Wi-Fi while the remaining workers upload
-	/// small files concurrently behind it.
+	/// Cap on concurrent large-file (> 512 KiB) streams. Two bulk lanes overlap
+	/// idevice's 1 MiB AFC write/ACK round-trips across multi-framework bundles
+	/// while keeping peak bytes in flight modest (~2 MiB) for jktcp and leaving
+	/// the remaining channels free for small files.
+	private static let _maxConcurrentLargeFiles = 2
+
+	/// Files larger than this count against `_maxConcurrentLargeFiles`.
 	private static let _largeFileThreshold = 512 * 1024
 
 	/// Matches idevice's internal 1 MiB AFC write packet size (`MAX_TRANSFER`).
@@ -328,10 +331,11 @@ enum AppleTVInstaller {
 		}
 		let mkdirMs = _elapsedMs(since: mkdirStart)
 
+		let maxBulk = min(_maxConcurrentLargeFiles, clients.count)
 		let totalBytes = max(files.reduce(0) { $0 + $1.size }, 1)
 		let sizeMB = String(format: "%.1f", Double(totalBytes) / (1024 * 1024))
 		FileLogger.log(
-			"uploading \(files.count) files (\(sizeMB) MB, \(totalFolderCount) folders in \(mkdirMs)ms) to Apple TV across \(clients.count) AFC channel(s)",
+			"uploading \(files.count) files (\(sizeMB) MB, \(totalFolderCount) folders in \(mkdirMs)ms) to Apple TV across \(clients.count) AFC channel(s) (max \(maxBulk) bulk)",
 			category: "install"
 		)
 
@@ -340,12 +344,13 @@ enum AppleTVInstaller {
 		let coordinator = _UploadCoordinator(
 			large: largeFiles,
 			small: smallFiles,
+			maxLargeInFlight: maxBulk,
 			totalBytes: totalBytes,
 			onUpload: onUpload
 		)
 
 		_runParallel(clients: clients) { workerIndex, _, afc in
-			let prefersLarge = workerIndex == 0
+			let prefersLarge = workerIndex < maxBulk
 			while let next = coordinator.nextFile(allowLarge: prefersLarge) {
 				defer { if next.isLarge { coordinator.finishLarge() } }
 				do {
@@ -408,12 +413,13 @@ enum AppleTVInstaller {
 		private let _lock = NSLock()
 		private let _large: [_UploadFile]
 		private let _small: [_UploadFile]
+		private let _maxLargeInFlight: Int
 		private let _totalBytes: Int
 		private let _onUpload: @Sendable (Double) -> Void
 
 		private var _largeIndex = 0
 		private var _smallIndex = 0
-		private var _largeInFlight = false
+		private var _largeInFlight = 0
 		private var _uploadedBytes = 0
 		private var _lastReported = -1.0
 		private var _failure: Error?
@@ -421,11 +427,13 @@ enum AppleTVInstaller {
 		init(
 			large: [_UploadFile],
 			small: [_UploadFile],
+			maxLargeInFlight: Int,
 			totalBytes: Int,
 			onUpload: @escaping @Sendable (Double) -> Void
 		) {
 			self._large = large
 			self._small = small
+			self._maxLargeInFlight = max(1, maxLargeInFlight)
 			self._totalBytes = max(totalBytes, 1)
 			self._onUpload = onUpload
 		}
@@ -434,10 +442,10 @@ enum AppleTVInstaller {
 			_lock.lock()
 			defer { _lock.unlock() }
 			guard _failure == nil else { return nil }
-			if allowLarge, !_largeInFlight, _largeIndex < _large.count {
+			if allowLarge, _largeInFlight < _maxLargeInFlight, _largeIndex < _large.count {
 				let file = _large[_largeIndex]
 				_largeIndex += 1
-				_largeInFlight = true
+				_largeInFlight += 1
 				return (file, true)
 			}
 			if _smallIndex < _small.count {
@@ -445,10 +453,10 @@ enum AppleTVInstaller {
 				_smallIndex += 1
 				return (file, false)
 			}
-			if !_largeInFlight, _largeIndex < _large.count {
+			if _largeInFlight < _maxLargeInFlight, _largeIndex < _large.count {
 				let file = _large[_largeIndex]
 				_largeIndex += 1
-				_largeInFlight = true
+				_largeInFlight += 1
 				return (file, true)
 			}
 			return nil
@@ -456,7 +464,7 @@ enum AppleTVInstaller {
 
 		func finishLarge() {
 			_lock.lock()
-			_largeInFlight = false
+			_largeInFlight = max(0, _largeInFlight - 1)
 			_lock.unlock()
 		}
 
