@@ -138,25 +138,14 @@ final class AppInstaller: ObservableObject {
 		let attempts = 3
 		for attempt in 1...attempts {
 			try await _connectAppleTV()
-			if attempt == 1 {
-				// What the TV has now, so a stalled install can tell when the
-				// new copy has actually landed.
-				if let before = await AppleTVLink.installedCopy(of: id) {
-					_tvCopyBefore = .some(before)
-					FileLogger.log("Apple TV has \(before?.description ?? "no copy of \(id)") before installing", category: "install")
-				}
-				if AppleTVAppCloser.mayBeAvailable {
-					// Close an open copy first where the TV allows it.
-					await AppleTVAppCloser.close(id)
-				}
-			}
 			FileLogger.log("installing \(id) on Apple TV \(AppleTVManager.shared.pairedDevice?.name ?? "?"), attempt \(attempt)", category: "install")
+			let needsPrecheck = _tvCopyBefore == nil
 			do {
 				if let appURL {
 					_triedDeveloperInstall = true
-					try await _sendToAppleTV(.developer(appURL), bundleID: id)
+					try await _sendToAppleTV(.developer(appURL), bundleID: id, checkBeforeCopy: needsPrecheck)
 				} else {
-					try await _sendPackageToAppleTV(bundleID: id)
+					try await _sendPackageToAppleTV(bundleID: id, checkBeforeCopy: needsPrecheck)
 				}
 				_markAppleTVInstalled()
 				return
@@ -179,7 +168,7 @@ final class AppInstaller: ObservableObject {
 					// still has a way in.
 					FileLogger.error("developer install failed (\(error.localizedDescription)), sending the package instead", category: "install")
 					viewModel.resetProgress()
-					try await _sendPackageToAppleTV(bundleID: id)
+					try await _sendPackageToAppleTV(bundleID: id, checkBeforeCopy: false)
 					_markAppleTVInstalled()
 					return
 				}
@@ -191,17 +180,21 @@ final class AppInstaller: ObservableObject {
 		}
 	}
 
-	private func _sendPackageToAppleTV(bundleID: String) async throws {
+	private func _sendPackageToAppleTV(bundleID: String, checkBeforeCopy: Bool = false) async throws {
 		let (packageUrl, _) = try await _package()
-		try await _sendToAppleTV(.package(packageUrl), bundleID: bundleID)
+		try await _sendToAppleTV(.package(packageUrl), bundleID: bundleID, checkBeforeCopy: checkBeforeCopy)
 	}
 
-	private func _sendToAppleTV(_ method: AppleTVInstaller.Method, bundleID: String) async throws {
+	private func _sendToAppleTV(_ method: AppleTVInstaller.Method, bundleID: String, checkBeforeCopy: Bool = false) async throws {
 		if case .developer = method { viewModel.updatePackageProgress(1) }
 		viewModel.updateStatus(.sendingPayload)
 		try await AppleTVInstaller.install(
 			method,
 			bundleID: bundleID,
+			checkBeforeCopy: checkBeforeCopy,
+			onBeforeCopy: checkBeforeCopy ? { [weak self] before in
+				Task { @MainActor in self?._tvCopyBefore = .some(before) }
+			} : nil,
 			onUpload: { [weak self] value in Task { @MainActor in self?.viewModel.updateUploadProgress(value) } },
 			onInstalling: { [weak self] in Task { @MainActor in self?.viewModel.updateStatus(.installing) } },
 			onProgress: { [weak self] value in Task { @MainActor in self?.viewModel.updateInstallProgress(value) } }

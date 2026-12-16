@@ -78,6 +78,15 @@ enum AppleTVLink {
 		return false
 	}
 
+	/// The RSD service names already discovered during `handshake` (in-memory, no network I/O).
+	static func advertisedServices(_ handshake: OpaquePointer) -> Set<String>? {
+		var list: UnsafeMutablePointer<CRsdServiceArray>?
+		guard rsd_get_services(handshake, &list) == nil, let list else { return nil }
+		defer { rsd_free_services(list) }
+		let services = UnsafeBufferPointer(start: list.pointee.services, count: Int(list.pointee.count))
+		return Set(services.compactMap { $0.name.map { String(cString: $0) } })
+	}
+
 	final class Once: @unchecked Sendable {
 		private let _lock = NSLock()
 		private var _done = false
@@ -95,7 +104,7 @@ enum AppleTVLink {
 // MARK: - Installed copy
 extension AppleTVLink {
 	/// What the Apple TV reports for an installed app.
-	struct InstalledCopy: Equatable, CustomStringConvertible {
+	struct InstalledCopy: Equatable, CustomStringConvertible, Sendable {
 		var path: String?
 		var version: String?
 		var build: String?
@@ -105,45 +114,56 @@ extension AppleTVLink {
 		}
 	}
 
+	/// Asks the Apple TV what copy of `bundleID` it has installed on an existing
+	/// RSD connection. `nil` inside means it has none; an outer `nil` means it
+	/// couldn't be asked.
+	static func installedCopy(
+		of bundleID: String,
+		adapter: OpaquePointer,
+		handshake: OpaquePointer
+	) -> InstalledCopy?? {
+		var client: OpaquePointer?
+		guard ok(installation_proxy_connect_rsd(adapter, handshake, &client), "open installer"), let client else { return .none }
+		defer { installation_proxy_client_free(client) }
+
+		var result: UnsafeMutableRawPointer?
+		var count: Int = 0
+		let error = bundleID.withCString { id -> UnsafeMutablePointer<IdeviceFfiError>? in
+			let ids: [UnsafePointer<CChar>?] = [id]
+			return ids.withUnsafeBufferPointer { buffer in
+				installation_proxy_get_apps(client, nil, buffer.baseAddress, 1, &result, &count)
+			}
+		}
+		guard ok(error, "look up \(bundleID)") else { return .none }
+		guard let result, count > 0 else { return .some(nil) }
+
+		let plists = result.assumingMemoryBound(to: plist_t?.self)
+		defer { idevice_plist_array_free(plists, UInt(count)) }
+
+		for plist in UnsafeBufferPointer(start: plists, count: count) {
+			guard let plist else { continue }
+			var xml: UnsafeMutablePointer<CChar>?
+			var length: UInt32 = 0
+			plist_to_xml(plist, &xml, &length)
+			guard let xml else { continue }
+			let data = Data(bytes: xml, count: Int(length))
+			free(xml)
+			guard let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+				  (info["CFBundleIdentifier"] as? String) == bundleID else { continue }
+			return .some(InstalledCopy(
+				path: info["Path"] as? String,
+				version: info["CFBundleShortVersionString"] as? String,
+				build: info["CFBundleVersion"] as? String
+			))
+		}
+		return .some(nil)
+	}
+
 	/// Asks the Apple TV what copy of `bundleID` it has installed. `nil` inside
 	/// means it has none; an outer `nil` means it couldn't be asked.
 	static func installedCopy(of bundleID: String, timeout: TimeInterval = 12) async -> InstalledCopy?? {
 		await run(timeout: timeout, fallback: Optional<InstalledCopy?>.none) { adapter, handshake in
-			var client: OpaquePointer?
-			guard ok(installation_proxy_connect_rsd(adapter, handshake, &client), "open installer"), let client else { return .none }
-			defer { installation_proxy_client_free(client) }
-
-			var result: UnsafeMutableRawPointer?
-			var count: Int = 0
-			let error = bundleID.withCString { id -> UnsafeMutablePointer<IdeviceFfiError>? in
-				let ids: [UnsafePointer<CChar>?] = [id]
-				return ids.withUnsafeBufferPointer { buffer in
-					installation_proxy_get_apps(client, nil, buffer.baseAddress, 1, &result, &count)
-				}
-			}
-			guard ok(error, "look up \(bundleID)") else { return .none }
-			guard let result, count > 0 else { return .some(nil) }
-
-			let plists = result.assumingMemoryBound(to: plist_t?.self)
-			defer { idevice_plist_array_free(plists, UInt(count)) }
-
-			for plist in UnsafeBufferPointer(start: plists, count: count) {
-				guard let plist else { continue }
-				var xml: UnsafeMutablePointer<CChar>?
-				var length: UInt32 = 0
-				plist_to_xml(plist, &xml, &length)
-				guard let xml else { continue }
-				let data = Data(bytes: xml, count: Int(length))
-				free(xml)
-				guard let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-					  (info["CFBundleIdentifier"] as? String) == bundleID else { continue }
-				return .some(InstalledCopy(
-					path: info["Path"] as? String,
-					version: info["CFBundleShortVersionString"] as? String,
-					build: info["CFBundleVersion"] as? String
-				))
-			}
-			return .some(nil)
+			installedCopy(of: bundleID, adapter: adapter, handshake: handshake)
 		}
 	}
 }

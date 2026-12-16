@@ -19,6 +19,8 @@ enum AppleTVAppCloser {
 	private static let _state = _State()
 	static var mayBeAvailable: Bool { !_state.isUnavailable }
 
+	private static let _appServiceName = "com.apple.coredevice.appservice"
+
 	/// Closes every running copy of `bundleID` (and its extensions) on the
 	/// Apple TV NullSign is currently pointed at. When `cycleIfIdle` is set and
 	/// nothing is running, the app is opened in the background and closed
@@ -26,9 +28,29 @@ enum AppleTVAppCloser {
 	/// Best effort: gives up quietly after `timeout` seconds.
 	@discardableResult
 	static func close(_ bundleID: String, cycleIfIdle: Bool = false, timeout: TimeInterval = 12) async -> Int {
-		await AppleTVLink.run(timeout: timeout, fallback: 0) { adapter, handshake in
-			_close(bundleID, adapter: adapter, handshake: handshake, cycleIfIdle: cycleIfIdle)
+		guard mayBeAvailable else { return 0 }
+		return await AppleTVLink.run(timeout: timeout, fallback: 0) { adapter, handshake in
+			close(bundleID, adapter: adapter, handshake: handshake, cycleIfIdle: cycleIfIdle)
 		}
+	}
+
+	/// Closes running copies of `bundleID` over an already-open RSD link,
+	/// skipping the connect round-trip when the handshake shows the Apple TV
+	/// doesn't offer `com.apple.coredevice.appservice`.
+	@discardableResult
+	static func close(
+		_ bundleID: String,
+		adapter: OpaquePointer,
+		handshake: OpaquePointer,
+		cycleIfIdle: Bool = false
+	) -> Int {
+		guard mayBeAvailable else { return 0 }
+		if let services = AppleTVLink.advertisedServices(handshake), !services.contains(_appServiceName) {
+			_state.markUnavailable()
+			FileLogger.log("Apple TV can't close apps without developer tools mounted. It offers: \(services.sorted().joined(separator: ", "))", category: "install")
+			return 0
+		}
+		return _close(bundleID, adapter: adapter, handshake: handshake, cycleIfIdle: cycleIfIdle)
 	}
 
 	private final class _State: @unchecked Sendable {
