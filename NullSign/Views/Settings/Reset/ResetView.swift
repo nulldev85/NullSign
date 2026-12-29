@@ -142,17 +142,11 @@ extension ResetView {
 		StorageManager.purgeTemporary()
 	}
 	
+	/// Deletes the saved icons and web data at once. The app closes half a
+	/// second after a reset, and the image cache's own wipe waits a full second,
+	/// so on its own that never reached the disk.
 	static func clearNetworkCache() {
-		URLCache.shared.removeAllCachedResponses()
-		HTTPCookieStorage.shared.removeCookies(since: Date.distantPast)
-		
-		if let dataCache = ImagePipeline.shared.configuration.dataCache as? DataCache {
-			dataCache.removeAll()
-		}
-		
-		if let imageCache = ImagePipeline.shared.configuration.imageCache as? Nuke.ImageCache {
-			imageCache.removeAll()
-		}
+		StorageManager.purgeCaches()
 	}
 	
 	static func resetSources() {
