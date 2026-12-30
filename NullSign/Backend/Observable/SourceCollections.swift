@@ -13,6 +13,7 @@ struct SourceGroup: Codable, Identifiable, Hashable {
 }
 
 enum SourcesHome: Hashable {
+	case apps
 	case list
 	case all
 	case favorites
@@ -22,18 +23,21 @@ enum SourcesHome: Hashable {
 		switch rawValue {
 		case "all": self = .all
 		case "favorites": self = .favorites
+		case "repositories": self = .list
 		default:
 			if rawValue.hasPrefix("group:"), let id = UUID(uuidString: String(rawValue.dropFirst(6))) {
 				self = .group(id)
 			} else {
-				self = .list
+				// "list" too, it was the default before there was an Apps page
+				self = .apps
 			}
 		}
 	}
 
 	var rawValue: String {
 		switch self {
-		case .list: "list"
+		case .apps: "apps"
+		case .list: "repositories"
 		case .all: "all"
 		case .favorites: "favorites"
 		case .group(let id): "group:\(id.uuidString)"
@@ -77,7 +81,7 @@ final class SourceCollections: ObservableObject {
 		if let raw = _defaults.string(forKey: Key.home) {
 			home = SourcesHome(rawValue: raw)
 		} else {
-			home = _defaults.bool(forKey: Key.legacyShowAll) ? .all : .list
+			home = _defaults.bool(forKey: Key.legacyShowAll) ? .all : .apps
 		}
 	}
 
@@ -202,7 +206,7 @@ final class SourceCollections: ObservableObject {
 
 	func delete(_ group: SourceGroup) {
 		groups.removeAll { $0.id == group.id }
-		if home == .group(group.id) { home = .list }
+		if home == .group(group.id) { home = .apps }
 		_persistGroups()
 	}
 

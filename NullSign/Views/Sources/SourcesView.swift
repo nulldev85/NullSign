@@ -25,6 +25,10 @@ struct SourcesView: View {
 	@State private var _isShowingHiddenApps = false
 	@State private var _favorites = SourceCollections.Matches()
 	@State private var _collection: Collection?
+	/// The page picked by hand, until then it's the one Default View says
+	@State private var _pickedPage: SourcesPageTitles.Page?
+	@State private var _openedApp: SourceAppsView.SourceAppRoute?
+	@State private var _startsSearching = false
 	@AppStorage(SourcesLayoutPicker.key) private var _isGrid = false
 	@AppStorage("NullSign.sourcesShowAppCount") private var _showsAppCount = true
 
@@ -58,7 +62,7 @@ struct SourcesView: View {
 			mainContent
 				.background { SourcesReselectSetup() }
 				.navigationDestination(isPresented: $_shouldNavigateToAllRepos) {
-					_apps(_nonExcludedSources)
+					_apps(_nonExcludedSources, startsSearching: _startsSearching)
 				}
 		}
 		.task(id: Array(_sources)) {
@@ -72,6 +76,10 @@ struct SourcesView: View {
 		.onChange(of: appNavigationManager.pendingAppNavigation) { pendingNavigation in
 			handlePendingNavigation(pendingNavigation)
 		}
+		.onChange(of: _shouldNavigateToAllRepos) { isOpen in
+			if !isOpen { _startsSearching = false }
+		}
+		.onChange(of: _collections.home) { _ in _pickedPage = nil }
 		.onChange(of: _isEditMode) { isEditing in
 			if !isEditing {
 				_selectedSources.removeAll()
@@ -89,8 +97,8 @@ struct SourcesView: View {
 	@ViewBuilder
 	private var mainContent: some View {
 		switch _sources.isEmpty ? .list : _collections.home {
-		case .list:
-			sourcesListView
+		case .apps, .list:
+			_pages
 		case .all:
 			_homeApps(_nonExcludedSources)
 		case .favorites:
@@ -99,12 +107,111 @@ struct SourcesView: View {
 			if let group = _collections.group(id) {
 				_homeApps(group.resolve(_sources), title: group.name)
 			} else {
-				sourcesListView
+				_pages
 			}
 		}
 	}
 
-	private func _apps(_ sources: [AltSource], title: String? = nil, favoritesOnly: Bool = false, isRoot: Bool = false) -> SourceAppsView {
+	// MARK: Pages
+
+	private var _page: SourcesPageTitles.Page {
+		_pickedPage ?? (_collections.home == .list ? .sources : .apps)
+	}
+
+	private var _pages: some View {
+		Group {
+			switch _page {
+			case .apps: _appsPage
+			case .sources: sourcesListView
+			}
+		}
+		// The titles are in the bar, the name is still what a back button shows
+		.navigationTitle(_page.title)
+		.navigationBarTitleDisplayMode(.inline)
+		.toolbar {
+			ToolbarItem(placement: .principal) {
+				Color.clear
+					.frame(width: 1, height: 1)
+					.accessibilityHidden(true)
+			}
+		}
+		.sheet(isPresented: $_isAddingPresenting) {
+			SourcesAddView()
+				.adaptiveSheetSizing()
+		}
+		.navigationDestination(isPresented: Binding(get: { _collection != nil }, set: { if !$0 { _collection = nil } })) {
+			_collection.map(_destination)
+		}
+		.navigationDestinationIfAvailable(item: $_openedApp) { route in
+			SourceAppsDetailView(source: route.source, app: route.app)
+		}
+	}
+
+	private var _appsPage: some View {
+		Group {
+			if _sources.isEmpty {
+				NoRepositoriesView { _isAddingPresenting = true }
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
+			} else {
+				AppsHomeView(viewModel: viewModel, sources: _nonExcludedSources) {
+					await viewModel.fetchSources(_sources, refresh: true)
+				} onOpenCategory: {
+					_collection = .category($0)
+				} onOpenAll: {
+					_openAllApps()
+				} onOpenApp: { entry in
+					_openedApp = SourceAppsView.SourceAppRoute(source: entry.source, app: entry.app)
+				}
+			}
+		}
+		.nullSignPage()
+		.tabPage()
+		.toolbar {
+			_titlesItem
+			ToolbarItem(placement: .topBarTrailing) {
+				HStack {
+					Button {
+						_openAllApps(searching: true)
+					} label: {
+						Image(systemName: "magnifyingglass")
+							.accessibilityLabel(String.localized("Search"))
+					}
+					.disabled(_sources.isEmpty)
+					Button {
+						_isAddingPresenting = true
+					} label: {
+						Image(systemName: "plus")
+							.accessibilityLabel(String.localized("Add"))
+					}
+				}
+			}
+		}
+	}
+
+	@ToolbarContentBuilder
+	private var _titlesItem: some ToolbarContent {
+		#if compiler(>=6.2)
+		if #available(iOS 26.0, *) {
+			ToolbarItem(placement: .topBarLeading) { _titles }
+				.sharedBackgroundVisibility(.hidden)
+		} else {
+			ToolbarItem(placement: .topBarLeading) { _titles }
+		}
+		#else
+		ToolbarItem(placement: .topBarLeading) { _titles }
+		#endif
+	}
+
+	private var _titles: some View {
+		SourcesPageTitles(selection: _page) { _pickedPage = $0 }
+	}
+
+	private func _openAllApps(searching: Bool = false) {
+		_startsSearching = searching
+		_shouldNavigateToAllRepos = true
+	}
+
+	private func _apps(_ sources: [AltSource], title: String? = nil, favoritesOnly: Bool = false, isRoot: Bool = false, category: AppCategory? = nil, startsSearching: Bool = false) -> SourceAppsView {
 		SourceAppsView(
 			object: sources,
 			viewModel: viewModel,
@@ -113,7 +220,9 @@ struct SourcesView: View {
 			},
 			isSourcesRoot: isRoot,
 			title: title,
-			favoritesOnly: favoritesOnly
+			favoritesOnly: favoritesOnly,
+			category: category,
+			startsSearching: startsSearching
 		)
 	}
 
@@ -150,7 +259,7 @@ struct SourcesView: View {
 				NBListAdaptable { _sections }
 			}
 		}
-		.pinnedSearch(text: $_searchText, prompt: .localized("Search"))
+		.pinnedSearch(text: $_searchText, prompt: .localized("Search"), hasLargeTitle: false)
 		.overlay {
 			emptyStateView
 		}
@@ -162,10 +271,6 @@ struct SourcesView: View {
 		.refreshable {
 			await viewModel.fetchSources(_sources, refresh: true)
 		}
-		.sheet(isPresented: $_isAddingPresenting) {
-			SourcesAddView()
-				.adaptiveSheetSizing()
-		}
 		.sheet(item: $_groupEditor) { editor in
 			SourceGroupEditorView(group: editor.group, selection: editor.selection)
 		}
@@ -174,9 +279,6 @@ struct SourcesView: View {
 		}
 		.navigationDestination(isPresented: $_isShowingHiddenApps) {
 			HiddenAppsView()
-		}
-		.navigationDestination(isPresented: Binding(get: { _collection != nil }, set: { if !$0 { _collection = nil } })) {
-			_collection.map(_destination)
 		}
 		.task(id: [_collections.favoriteApps, _collections.favoriteScope, viewModel.sources.count] as [AnyHashable]) {
 			let favorites = _collections.favoriteApps
@@ -304,6 +406,8 @@ struct SourcesView: View {
 			_apps(_collections.favoriteSources(_sources), title: .localized("Favorite Apps"), favoritesOnly: true)
 		case .group(let id):
 			if let group = _collections.group(id) { _apps(group.resolve(_sources), title: group.name) }
+		case .category(let category):
+			_apps(_nonExcludedSources, title: category.title, category: category)
 		}
 	}
 
@@ -334,7 +438,7 @@ struct SourcesView: View {
 	private func _homeToggle(_ home: SourcesHome) -> some View {
 		Toggle(isOn: Binding(
 			get: { _collections.home == home },
-			set: { _collections.home = $0 ? home : .list }
+			set: { _collections.home = $0 ? home : .apps }
 		)) {
 			Label(.localized("Open by Default"), systemImage: "house")
 		}
@@ -482,6 +586,8 @@ struct SourcesView: View {
 
 	@ToolbarContentBuilder
 	private var toolbarContent: some ToolbarContent {
+		if !_isEditMode { _titlesItem }
+
 		ToolbarItem(placement: .topBarLeading) {
 			if _isEditMode {
 				HStack(spacing: 12) {
@@ -493,14 +599,6 @@ struct SourcesView: View {
 					}
 					Button(action: selectAllSources) {
 						Text("Select All")
-					}
-				}
-			} else {
-				if !_filteredSources.isEmpty {
-					Button("Edit") {
-						withAnimation {
-							_isEditMode = true
-						}
 					}
 				}
 			}
@@ -544,6 +642,12 @@ struct SourcesView: View {
 
 	private var _sortMenu: some View {
 		Menu {
+			if !_filteredSources.isEmpty {
+				Button(.localized("Edit"), systemImage: "checkmark.circle") {
+					withAnimation { _isEditMode = true }
+				}
+			}
+
 			SourcesLayoutPicker()
 				.pickerStyle(.inline)
 
@@ -610,10 +714,11 @@ struct SourcesView: View {
 	// MARK: - Navigation Handler
 	private func _openPendingRoute(_ route: AppRoute?) {
 		guard route == .updates else { return }
-		let hasOpenPage = _activeIndividualSource != nil || _collection != nil || _isShowingHiddenApps
+		let hasOpenPage = _activeIndividualSource != nil || _collection != nil || _isShowingHiddenApps || _openedApp != nil
 		_activeIndividualSource = nil
 		_collection = nil
 		_isShowingHiddenApps = false
+		_openedApp = nil
 		// Pushing during the pop leaves an empty page behind
 		DispatchQueue.main.asyncAfter(deadline: .now() + (hasOpenPage ? 0.6 : 0.1)) {
 			_openAllRepositories()
@@ -651,7 +756,7 @@ struct SourcesView: View {
 	/// The default view opens apps of its own sources itself
 	private func _homeShows(_ navigation: AppNavigationManager.PendingAppNavigation) -> Bool {
 		let sources: [AltSource] = switch _collections.home {
-		case .list: []
+		case .apps, .list: []
 		case .all: _nonExcludedSources
 		case .favorites: _collections.favoriteSources(_sources)
 		case .group(let id): _collections.group(id)?.resolve(_sources) ?? []
@@ -690,6 +795,7 @@ extension SourcesView {
 	private enum Collection {
 		case favorites
 		case group(UUID)
+		case category(AppCategory)
 	}
 
 	struct GroupEditor: Identifiable {

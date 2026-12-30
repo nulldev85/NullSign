@@ -11,9 +11,10 @@ public extension View {
 		text: Binding<String>,
 		prompt: String,
 		hasLargeTitle: Bool = true,
+		focusesOnAppear: Bool = false,
 		@ViewBuilder accessory: () -> Accessory = { EmptyView() }
 	) -> some View {
-		modifier(NBPinnedSearch(text: text, prompt: prompt, hasLargeTitle: hasLargeTitle, accessory: accessory()))
+		modifier(NBPinnedSearch(text: text, prompt: prompt, hasLargeTitle: hasLargeTitle, focusesOnAppear: focusesOnAppear, accessory: accessory()))
 	}
 }
 
@@ -21,6 +22,7 @@ private struct NBPinnedSearch<Accessory: View>: ViewModifier {
 	@Binding var text: String
 	let prompt: String
 	let hasLargeTitle: Bool
+	let focusesOnAppear: Bool
 	let accessory: Accessory
 
 	private let _isPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -34,7 +36,7 @@ private struct NBPinnedSearch<Accessory: View>: ViewModifier {
 			} else {
 				content
 					.modifier(NBTopBar(hasLargeTitle: hasLargeTitle) {
-						NBSearchBar(text: $text, prompt: prompt).padding(.horizontal, 8)
+						NBSearchBar(text: $text, prompt: prompt, focusesOnAppear: focusesOnAppear).padding(.horizontal, 8)
 						accessory
 					})
 					.scrollDismissesKeyboard(.immediately)
@@ -129,6 +131,7 @@ private struct NBTopEdgeBlur: UIViewRepresentable {
 private struct NBSearchBar: UIViewRepresentable {
 	@Binding var text: String
 	let prompt: String
+	let focusesOnAppear: Bool
 
 	func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
@@ -138,6 +141,10 @@ private struct NBSearchBar: UIViewRepresentable {
 		bar.autocapitalizationType = .none
 		bar.autocorrectionType = .no
 		bar.delegate = context.coordinator
+		if focusesOnAppear {
+			// The keyboard waits for the push, or the page jumps
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak bar] in bar?.becomeFirstResponder() }
+		}
 		return bar
 	}
 

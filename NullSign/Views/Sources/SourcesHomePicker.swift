@@ -29,6 +29,7 @@ struct SourcesHomePicker: View {
 
 	var body: some View {
 		Picker(selection: $_collections.home) {
+			Label(.localized("Apps"), systemImage: TabEnum.sources.icon).tag(SourcesHome.apps)
 			Label(.localized("Repositories"), systemImage: "list.bullet").tag(SourcesHome.list)
 			Label(.localized("All Repositories"), systemImage: "square.stack").tag(SourcesHome.all)
 			Label(.localized("Favorite Apps"), systemImage: "star").tag(SourcesHome.favorites)

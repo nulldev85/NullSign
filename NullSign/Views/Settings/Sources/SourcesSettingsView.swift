@@ -48,7 +48,7 @@ struct SourcesSettingsView: View {
 				Toggle(.localized("Show App Counts"), isOn: $_showsAppCount)
 					.settingsAnchor(.localized("Show App Counts"))
 			} footer: {
-				Text(.localized("Default View is what the Sources tab opens to."))
+				Text(.localized("Default View is what the Apps tab opens to."))
 			}
 
 			NBSection(.localized("Network")) {

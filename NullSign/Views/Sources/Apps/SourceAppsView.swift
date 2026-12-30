@@ -98,9 +98,11 @@ struct SourceAppsView: View {
     var isSourcesRoot = false
     var title: String?
     var favoritesOnly = false
+    var category: AppCategory?
+    var startsSearching = false
     
     private var _updates: [AppUpdate] {
-        favoritesOnly ? [] : updateChecker.updates(in: Set(object.compactMap(\.identifier)))
+        favoritesOnly || category != nil ? [] : updateChecker.updates(in: Set(object.compactMap(\.identifier)))
     }
 
     private var _searchedUpdates: [AppUpdate] {
@@ -157,7 +159,7 @@ struct SourceAppsView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: _showsUpdates)
-        .pinnedSearch(text: $_searchText, prompt: .localized("Search"), hasLargeTitle: false) {
+        .pinnedSearch(text: $_searchText, prompt: .localized("Search"), hasLargeTitle: false, focusesOnAppear: startsSearching) {
             if _pinsTabs { _tabs }
             if PinnedHeader.isInBar, !_showsUpdates { PinnedTitleView(title: _pinnedTitle) }
         }
@@ -485,12 +487,14 @@ struct SourceAppsView: View {
         let repositories = object.compactMap { viewModel.sources[$0] }
         let hidden = _showsHiddenApps ? [] : _collections.hiddenApps
         let favorites = favoritesOnly ? _collections.favoriteApps : nil
+        let category = category
         _loadGeneration += 1
         let generation = _loadGeneration
 
         Task { @MainActor in
             let loadedSources = await Task.detached(priority: .userInitiated) {
-                SourceCollections.visible(repositories, hidden: hidden, favorites: favorites)
+                let visible = SourceCollections.visible(repositories, hidden: hidden, favorites: favorites)
+                return category.map { AppShelves.filter(visible, to: $0) } ?? visible
             }.value
             guard generation == _loadGeneration else { return }
             Logger.misc.info("SourceAppsView _load: \(loadedSources.count, privacy: .public)/\(object.count, privacy: .public) repositories available")

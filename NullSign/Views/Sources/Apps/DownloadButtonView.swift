@@ -15,6 +15,7 @@ struct DownloadButtonView: View {
 	let app: ASRepository.App
 	/// The source this button is shown in; downloads are credited to it.
 	let source: ASRepository
+	var isOnCard = false
 	@ObservedObject private var downloadManager = DownloadManager.shared
 	@ObservedObject private var _updateChecker = AppUpdateChecker.shared
 
@@ -56,7 +57,11 @@ struct DownloadButtonView: View {
 					_libraryPill(copy)
 				}
 			} else if _hasChecked {
-				_pill(.localized("Get"), systemImage: "arrow.down.circle", action: _download)
+				if isOnCard {
+					_pill(.localized("Get"), style: .onCard, action: _download)
+				} else {
+					_pill(.localized("Get"), systemImage: "arrow.down.circle", action: _download)
+				}
 			}
 		}
 		.onAppear {
