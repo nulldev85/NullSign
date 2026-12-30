@@ -59,12 +59,6 @@ final class FRIconCache {
 			_pinned[evict] = nil
 		}
 	}
-
-	func invalidateAll() {
-		cache.removeAllObjects()
-		_pinned.removeAll()
-		_pinnedOrder.removeAll()
-	}
 }
 
 /// Renders icons one at a time. IconServices is private API with no

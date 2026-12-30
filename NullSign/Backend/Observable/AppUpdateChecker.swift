@@ -9,7 +9,7 @@ import CoreData
 import AltSourceKit
 
 struct AppUpdate: Identifiable, Sendable {
-	struct Candidate: Identifiable, Sendable {
+	struct Candidate: Identifiable, Hashable, Sendable {
 		let sourceID: String
 		let sourceName: String
 		let repository: ASRepository
@@ -21,6 +21,9 @@ struct AppUpdate: Identifiable, Sendable {
 		var build: String? { app.currentAppVersion?.build }
 		/// "2.0.0 (55)", or the version alone when the source gives no build.
 		var versionLabel: String { app.currentVersionLabel ?? version }
+
+		static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+		func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
 		func matches(_ pin: AppOrigin) -> Bool {
 			sourceID == pin.source && app.name == pin.name
@@ -72,7 +75,7 @@ final class AppUpdateChecker: ObservableObject {
 	@Published private(set) var updates: [AppUpdate] = []
 	@Published private(set) var pins: [String: AppOrigin]
 
-	private(set) var libraryKeys: Set<String> = []
+	private var _libraryKeys: Set<String> = []
 	private var _byLibraryUUID: [String: AppUpdate] = [:]
 	private var _sourceIDs: [String: String] = [:]
 	private var _didPrune = false
@@ -98,6 +101,7 @@ final class AppUpdateChecker: ObservableObject {
 			library.eraseToAnyPublisher(),
 			NotificationCenter.default.publisher(for: .skippedUpdatesChanged).map { _ in }.eraseToAnyPublisher(),
 			NotificationCenter.default.publisher(for: AppOrigins.didChange).map { _ in }.eraseToAnyPublisher(),
+			SourceCollections.shared.$hiddenApps.removeDuplicates().map { _ in }.eraseToAnyPublisher(),
 			_trigger.eraseToAnyPublisher()
 		)
 		.debounce(for: .milliseconds(300), scheduler: RunLoop.main)
@@ -115,13 +119,16 @@ final class AppUpdateChecker: ObservableObject {
 		updates.compactMap { $0.scoped(to: sourceIDs) }
 	}
 
+	func key(for app: ASRepository.App) -> String? {
+		[app.id, app.realIdentifier].compactMap { $0 }.first(where: _libraryKeys.contains)
+	}
+
 	func libraryApp(for update: AppUpdate) -> AppInfoPresentable? {
 		Storage.shared.app(withUuid: update.libraryUUID)
 	}
 
-	/// Where a download came from: its source, app and release. With no
-	/// version given, the app's current release.
-	/// Where a download came from. Pass the source it was started from when
+	/// Where a download came from: its source, app and release (the current
+	/// one when no version is given). Pass the source it was started from when
 	/// known: an app listed in several sources would otherwise be credited to
 	/// whichever one was indexed last.
 	func origin(for app: ASRepository.App, source: String? = nil, version: ASRepository.App.Version? = nil) -> AppOrigin? {
@@ -148,7 +155,7 @@ final class AppUpdateChecker: ObservableObject {
 			|| (update.candidates.count == 1 && defaults.object(forKey: Self.singleSourceKey) as? Bool ?? true)
 	}
 
-	/// False: caller should show the picker.
+	/// False when the caller should show the picker
 	@discardableResult
 	func autoUpdate(_ update: AppUpdate) -> Bool {
 		guard isAutomatic(update) else { return false }
@@ -196,6 +203,11 @@ final class AppUpdateChecker: ObservableObject {
 
 	// MARK: Compute
 
+	func recompute() async {
+		_recompute()
+		await _task?.value
+	}
+
 	private func _recompute() {
 		let sources = SourcesViewModel.shared.sources.compactMap { source, repo in
 			source.identifier.map { SourceSnapshot(id: $0, name: source.name ?? repo.name ?? "", repository: repo) }
@@ -213,13 +225,16 @@ final class AppUpdateChecker: ObservableObject {
 
 		if !_didPrune, !library.isEmpty {
 			_didPrune = true
-			AppOrigins.shared.prune(keeping: Set(library.map(\.uuid)))
+			let uuids = Set(library.map(\.uuid))
+			AppOrigins.shared.prune(keeping: uuids)
+			AppOffload.shared.prune(keeping: uuids)
 		}
 
 		let input = Input(
 			sources: sources,
 			library: library,
 			ignored: SkippedUpdatesManager.shared.bundleIDs,
+			hidden: SourceCollections.shared.hiddenApps,
 			pins: pins
 		)
 
@@ -229,7 +244,7 @@ final class AppUpdateChecker: ObservableObject {
 			guard !Task.isCancelled else { return }
 
 			_sourceIDs = result.sourceIDs
-			libraryKeys = result.libraryKeys
+			_libraryKeys = result.libraryKeys
 			_byLibraryUUID = result.updates.reduce(into: [:]) { map, update in
 				for uuid in update.libraryUUIDs { map[uuid] = update }
 			}
@@ -258,8 +273,7 @@ final class AppUpdateChecker: ObservableObject {
 		let bundleBuild: String?
 		let origin: AppOrigin?
 
-		// Tweaked builds misreport their bundle version.
-		var installedVersion: String { origin?.version ?? version }
+		var installedVersion: String { AppUpdateChecker.installedVersion(source: origin?.version, bundle: version) }
 
 		/// The build of the installed release: the source's, when the download
 		/// recorded it, else the bundle's. A version typed in when signing
@@ -280,17 +294,20 @@ final class AppUpdateChecker: ObservableObject {
 		init?(_ app: AppInfoPresentable, origins: [String: AppOrigin]) {
 			guard
 				let uuid = app.uuid,
-				let key = app.originalIdentifier ?? app.identifier, !key.isEmpty,
+				let identifier = app.originalIdentifier ?? app.identifier, !identifier.isEmpty,
 				let version = app.version
 			else {
 				return nil
 			}
+			let origin = origins[uuid]
+			let appID = origin?.appID ?? ""
 			self.uuid = uuid
-			self.key = key
-			self.name = app.name ?? key
+			// Nightly builds count in dates, so they only compare with each other
+			self.key = GitHubSource.isNightly(appID) ? appID : identifier
+			self.name = app.name ?? identifier
 			self.version = version
 			self.bundleBuild = app.bundleBuild
-			self.origin = origins[uuid]
+			self.origin = origin
 		}
 	}
 
@@ -298,6 +315,7 @@ final class AppUpdateChecker: ObservableObject {
 		let sources: [SourceSnapshot]
 		let library: [LibraryEntry]
 		let ignored: Set<String>
+		let hidden: Set<String>
 		let pins: [String: AppOrigin]
 	}
 
@@ -334,7 +352,10 @@ final class AppUpdateChecker: ObservableObject {
 			for app in source.repository.apps {
 				sourceIDs[app.currentUniqueId] = source.id
 
-				guard let keys = app.id.flatMap({ keysByAppID[$0] }) else { continue }
+				guard
+					let keys = app.id.flatMap({ keysByAppID[$0] }),
+					!SourceCollections.isHidden(app, in: source.repository, hidden: input.hidden)
+				else { continue }
 
 				let candidate = AppUpdate.Candidate(sourceID: source.id, sourceName: source.name, repository: source.repository, app: app)
 				for key in keys { groups[key]?.candidates.append(candidate) }
@@ -444,7 +465,22 @@ final class AppUpdateChecker: ObservableObject {
 				if a != b { return a > b }
 			}
 		}
-		return false
+		return _prerelease(old).lexicographicallyPrecedes(_prerelease(new))
+	}
+
+	/// "5.0b6" comes after "5.0b5" and before "5.0"
+	nonisolated private static func _prerelease(_ version: String) -> [Int] {
+		let suffix = #"(?i)^[^0-9]*[0-9.]+[-_ ]?(alpha|beta|rc|[ab](?=[0-9]))(?![a-z])[-_. ]?[0-9]*"#
+		guard let match = version.range(of: suffix, options: .regularExpression) else { return [3, 0] }
+		let ending = version[match].trimmingPrefix { !$0.isNumber }.lowercased()
+		let stage = ending.contains("rc") ? 2 : ending.contains("b") ? 1 : 0
+		return [stage, Int(ending.reversed().prefix(while: \.isNumber).reversed().map(String.init).joined()) ?? 0]
+	}
+
+	// Tweaked builds misreport their bundle version, so the source's wins if it has a number.
+	nonisolated static func installedVersion(source: String?, bundle: String) -> String {
+		guard let source, !_components(source).isEmpty else { return bundle }
+		return source
 	}
 
 	nonisolated private static func _versionGroups(_ version: String) -> [[Int]] {

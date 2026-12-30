@@ -8,12 +8,15 @@
 import SwiftUI
 import AltSourceKit
 import CoreData
-import NimbleExtensions
 
 // MARK: - Representable
 struct SourceAppsTableRepresentableView: UIViewRepresentable {
+    let tabs: SourceTabBarView?
+    let pinnedTitle: PinnedTitle
     let sources: [ASRepository]
     let sourcesVersion: Int
+    let insets: UIEdgeInsets
+    let isCovered: Bool
     @Binding var searchText: String
     @Binding var sortOption: SourceAppsView.SortOption
     @Binding var sortAscending: Bool
@@ -23,8 +26,12 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
     let onRefresh: (() async -> Void)?
     
     func makeUIView(context: Context) -> UITableView {
-        let tableView = UITableView(frame: .zero, style: .plain)
+        let tableView = TopAnchoredTableView(frame: .zero, style: .plain)
+        if PinnedHeader.isInBar {
+            tableView.onLayout = { [weak coordinator = context.coordinator, pinnedTitle] in coordinator?.updatePinnedTitle(pinnedTitle, in: $0) }
+        }
         configureTableView(tableView, context: context)
+        context.coordinator.news = _news
         setupTableHeader(tableView, context: context)
         setupRefreshControl(tableView, context: context)
         animateTableView(tableView, context: context)
@@ -41,7 +48,10 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         tableView.estimatedRowHeight = 80
         tableView.rowHeight = UITableView.automaticDimension
 
-        tableView.contentInsetAdjustmentBehavior = .automatic
+        tableView.contentInsetAdjustmentBehavior = .never
+        tableView.backgroundColor = .clear
+        tableView.sectionFooterHeight = 0
+        tableView.separatorStyle = .none
 
     }
     
@@ -56,34 +66,20 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
     }
 
     func setupTableHeader(_ tableView: UITableView, context: Context) {
-        let news = _news
-        let hasNews = !news.isEmpty
+        let coordinator = context.coordinator
+        let header = SourceListHeader(tabs: tabs, news: coordinator.news)
+        coordinator.headerHost.rootView = header
 
-        guard hasNews else {
-            tableView.tableHeaderView = nil
-            return
-        }
+        let height = header.height
+        guard coordinator.headerHeight != height else { return }
+        coordinator.headerHeight = height
 
-        let container = UIView()
-        container.backgroundColor = .clear
-
-        let newsHost = UIHostingController(rootView: SourceNewsView(news: news))
-        newsHost.view.translatesAutoresizingMaskIntoConstraints = false
-        newsHost.view.backgroundColor = .clear
-        container.addSubview(newsHost.view)
-
-        let newsHeight: CGFloat = 161
-        NSLayoutConstraint.activate([
-            newsHost.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            newsHost.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            newsHost.view.topAnchor.constraint(equalTo: container.topAnchor),
-            newsHost.view.heightAnchor.constraint(equalToConstant: newsHeight)
-        ])
-
-        container.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: newsHeight)
-
+        // The table has no width yet while it's being made
         DispatchQueue.main.async {
-            tableView.tableHeaderView = container
+            let view = coordinator.headerHost.view!
+            view.backgroundColor = .clear
+            view.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: height)
+            tableView.tableHeaderView = height > 0 ? view : nil
         }
     }
     
@@ -113,11 +109,15 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         coordinator.uiTableView = tableView
         coordinator.onUIReady = onUIReady
         coordinator.onRefresh = onRefresh
+        (tableView as? TopAnchoredTableView)?.isCovered = isCovered
+        if tableView.contentInset != insets {
+            tableView.contentInset = insets
+            tableView.verticalScrollIndicatorInsets = insets
+        }
 
         let changes = detectChanges(coordinator: coordinator)
-        if changes.sourcesChanged {
-            setupTableHeader(tableView, context: context)
-        }
+        if changes.sourcesChanged { coordinator.news = _news }
+        setupTableHeader(tableView, context: context)
 
         coordinator.sources = sources
         coordinator.sourcesVersion = sourcesVersion
@@ -145,7 +145,6 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
 
         if let scrollId = scrollToAppId {
             coordinator.scrollToApp(withId: scrollId)
-            coordinator.lastScrollToAppId = scrollId
 
             DispatchQueue.main.async {
                 self.scrollToAppId = nil
@@ -162,7 +161,7 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         let needsReload = sourcesChanged || sortOptionChanged || sortDirectionChanged
         let hasChanges = needsReload || searchChanged
 
-        return (hasChanges, searchChanged, needsReload, sourcesChanged, needsReload)
+        return (hasChanges, searchChanged, needsReload, sourcesChanged, sortOptionChanged || sortDirectionChanged)
     }
     
     func makeCoordinator() -> Coordinator {
@@ -191,10 +190,14 @@ extension SourceAppsTableRepresentableView {
         var onRefresh: (() async -> Void)?
         var refreshControl: UIRefreshControl?
 
-        var lastScrollToAppId: String?
+        var news: [ASRepository.News] = []
+        let headerHost = UIHostingController(rootView: SourceListHeader(tabs: nil, news: []))
+        var headerHeight: CGFloat = 0
+
         weak var uiTableView: UITableView?
         
         struct Cache {
+            var sortOption = SourceAppsView.SortOption.default
             var allApps: [(source: ASRepository, app: ASRepository.App)] = []
             var sortedApps: [(source: ASRepository, app: ASRepository.App)] = []
             var searchableApps: [(app: (source: ASRepository, app: ASRepository.App), searchString: String)] = []
@@ -224,11 +227,9 @@ extension SourceAppsTableRepresentableView {
         var cache = Cache()
         var highlightState = HighlightState()
         var searchWorkItem: DispatchWorkItem?
-        // True while the cache rebuilds off-main. Stops duplicate builds and keeps
-        // `numberOfSections` from forcing a synchronous build on first mount (~1s freeze).
-        var isBuilding = false
-        // Monotonic generation so overlapping off-main rebuilds never apply stale results.
-        var buildGeneration = 0
+        var generation = 0
+        var hasBuilt = false
+        var needsBase = true
 
         // Incremental render window for the flat (.default) list: render a page,
         // grow on scroll — keeps reloadData/tab-switches cheap on huge sources.
@@ -285,15 +286,18 @@ extension SourceAppsTableRepresentableView {
         
         @objc func handleRefresh(_ refreshControl: UIRefreshControl) {
             Task { @MainActor in
+                // Keep the refresh control pinned to the top during refresh.
+                if let tableView = self.uiTableView {
+                    tableView.setContentOffset(CGPoint(x: 0, y: tableView.contentOffset.y), animated: false)
+                }
+
                 if let onRefresh = self.onRefresh {
                     await onRefresh()
-                } else {
-                    self.invalidateCache(rebuildBase: false, resetWindow: false)
                 }
+                self.invalidateCache()
 
                 await Task.yield()
                 refreshControl.endRefreshing()
-                NBHaptic.tap(.light)
             }
         }
         
@@ -303,52 +307,10 @@ extension SourceAppsTableRepresentableView {
             // Never build synchronously on main — the flatten+sort over 100k+ apps is
             // the tab-open freeze. If cold, schedule off-main and return what we have;
             // the build reloads the table when it lands.
-            if cache.sortedApps.isEmpty {
-                scheduleSortedAppsBuild()
-            }
+            scheduleSortedAppsBuild()
             return cache.sortedApps
         }
 
-        /// Builds the sorted/base cache off-main, then reloads on main. No-op if already building or empty.
-        func scheduleSortedAppsBuild() {
-            guard !isBuilding, !sources.isEmpty else { return }
-            isBuilding = true
-            buildGeneration += 1
-            let generation = buildGeneration
-            let sourcesSnapshot = sources
-            let existingAllApps = cache.allApps
-            let existingSearchableApps = cache.searchableApps
-            let searchTextSnapshot = searchText
-            let sortOptionSnapshot = sortOption
-            let sortAscendingSnapshot = sortAscending
-
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard self != nil else { return }
-                let builtCache = Self.buildCache(
-                    sources: sourcesSnapshot,
-                    existingAllApps: existingAllApps,
-                    existingSearchableApps: existingSearchableApps,
-                    rebuildBase: existingAllApps.isEmpty,
-                    searchText: searchTextSnapshot,
-                    sortOption: sortOptionSnapshot,
-                    sortAscending: sortAscendingSnapshot
-                )
-
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self, generation == self.buildGeneration else { return }
-                    self.cache = builtCache
-                    self.isBuilding = false
-
-                    guard let tableView = self.uiTableView, tableView.window != nil else {
-                        self.onUIReady?()
-                        return
-                    }
-                    tableView.reloadData()
-                    self.onUIReady?()
-                }
-            }
-        }
-        
         // MARK: - Search Handling
 
         func updateSearchText(_ newSearchText: String) {
@@ -452,5 +414,47 @@ extension SourceAppsTableRepresentableView {
             }
         }
         
+    }
+}
+
+/// Keeps a list that is at the top there when the header above it changes height
+struct SourceListHeader: View {
+    let tabs: SourceTabBarView?
+    let news: [ASRepository.News]
+
+    var height: CGFloat { (tabs == nil ? 0 : SourceTabBarView.height) + (news.isEmpty ? 0 : 161) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            tabs
+            if !news.isEmpty { SourceNewsView(news: news).frame(height: 161) }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+private final class TopAnchoredTableView: UITableView {
+    var onLayout: ((UITableView) -> Void)?
+    var isCovered = false { didSet { if isCovered != oldValue { connectToPage(isCovered: isCovered) } } }
+    private var _top: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?(self)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            connectToPage(isCovered: isCovered)
+        }
+    }
+
+    override func adjustedContentInsetDidChange() {
+        super.adjustedContentInsetDidChange()
+        let wasAtTop = contentOffset.y <= 1 - _top
+        _top = adjustedContentInset.top
+        if wasAtTop, !isTracking, !isDecelerating { contentOffset.y = -_top }
     }
 }

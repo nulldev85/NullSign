@@ -22,6 +22,8 @@ struct NullSignApp: App {
     @StateObject private var tabSelection = TabSelectionObserver.shared
     @StateObject private var selfUpdate = SelfUpdateManager.shared
     @StateObject private var certificateSetup = LocalCertificateSetup.shared
+    @StateObject private var _downloads = DownloadsNavigator.shared
+    @AppStorage(DownloadDisplay.key) private var _downloadDisplay = DownloadDisplay.floating
     let storage = Storage.shared
 
     private var activeManualDownloads: [Download] {
@@ -46,10 +48,10 @@ struct NullSignApp: App {
             "Feather.serverMethod": 0, // Fully Local signing
             "Feather.backgroundDownloadHeaderStartState": "collapsed",
             "Feather.showDownloadHeaderInSourcesTab": true,
-            "Feather.downloadDisplayMode": "floating", // Default to floating icon
 			"Feather.sourcesShowUpdatesAsTab": true,
             "Feather.downloadOverlayTheme": "darkGrey",
             "Feather.dynamicOverlaySize": true,
+            DownloadManager.keepRecentKey: true,
             // NullSign's look is dark only.
             "Feather.userInterfaceStyle": UIUserInterfaceStyle.dark.rawValue
         ])
@@ -70,48 +72,37 @@ struct NullSignApp: App {
     
     var body: some Scene {
         WindowGroup {
-            Group {
-                let downloadDisplayMode = UserDefaults.standard.string(forKey: "Feather.downloadDisplayMode") ?? "floating"
-
-                if downloadDisplayMode == "header" {
-                    VStack(spacing: 0) {
-                        // Single animation point for header presence
-                        if !activeManualDownloads.isEmpty || !activeNonManualDownloads.isEmpty {
-                            downloadHeaderContent
-                                .transition(.move(edge: .top).combined(with: .opacity))
-                                .zIndex(1)
-                        }
-
-                        if !downloadManager.failedDownloads.isEmpty {
-                            FailedDownloadsHeaderView(downloadManager: downloadManager)
-                                .transition(.move(edge: .top).combined(with: .opacity))
-                                .zIndex(1)
-                        }
-
-                        VariedTabbarView()
-                            .environment(\.managedObjectContext, storage.context)
-                            .environmentObject(tabSelection)
-                            .onOpenURL(perform: _handleURL)
-                            .zIndex(0)
+            // One tab bar for every display mode, a second one would lose the open page when switching
+            VStack(spacing: 0) {
+                if _downloadDisplay == .header, !_downloads.isPageVisible {
+                    if hasActiveDownloads {
+                        downloadHeaderContent
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .zIndex(1)
                     }
-                    .animation(.spring(response: 0.4, dampingFraction: 0.8), value: hasActiveDownloads)
-                    .animation(.spring(response: 0.4, dampingFraction: 0.8), value: downloadManager.failedDownloads.isEmpty)
-                } else {
-                    ZStack {
-                        VariedTabbarView()
-                            .environment(\.managedObjectContext, storage.context)
-                            .environmentObject(tabSelection)
-                            .onOpenURL(perform: _handleURL)
-                            .zIndex(0)
 
-                        // Floating download bubble and overlay (always present to handle its own animations)
-                        DownloadBubbleOverlayContainer(downloadManager: downloadManager)
+                    if !downloadManager.failedDownloads.isEmpty {
+                        FailedDownloadsHeaderView(downloadManager: downloadManager)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                             .zIndex(1)
                     }
                 }
+
+                VariedTabbarView()
+                    .environment(\.managedObjectContext, storage.context)
+                    .environmentObject(tabSelection)
+                    .onOpenURL(perform: _handleURL)
+            }
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: hasActiveDownloads)
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: downloadManager.failedDownloads.isEmpty)
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: _downloads.isPageVisible)
+            .overlay {
+                if _downloadDisplay == .floating {
+                    DownloadBubbleOverlay()
+                }
             }
             .overlay(alignment: .bottom) {
-                InstallQueuePill()
+                StatusPills()
             }
             // NullSign's look: charcoal, dark only, SF Rounded throughout.
             .background(NullSignStyle.canvas.ignoresSafeArea())
@@ -133,6 +124,7 @@ struct NullSignApp: App {
                 UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color.userTint)
 
                 ToastWindowManager.shared.ensure()
+                UIUserInterfaceStyle.saved.apply()
 
                 if storage.loadError == nil {
                     CertificateReminders.reschedule()
@@ -148,6 +140,8 @@ struct NullSignApp: App {
                 }
             }
             .onChange(of: scenePhase) { newPhase in
+                if newPhase != .inactive { Task { await WidgetManager.shared.refresh() } }
+                if newPhase == .background { WidgetManager.scheduleRefresh() }
                 if newPhase == .active, UserDefaults.standard.object(forKey: AppUpdateChecker.launchCheckKey) as? Bool ?? true {
                     Task { await SourcesViewModel.shared.refreshStale(Storage.shared.getSources()) }
                 }
@@ -181,6 +175,7 @@ struct NullSignApp: App {
                     Color.clear.onAppear { selfUpdate.presentUpdatePrompt = false }
                 }
             }
+            .sheet(item: $tabSelection.presentedTab) { $0.sheetPage }
         }
     }
 
@@ -201,6 +196,11 @@ struct NullSignApp: App {
 	private func _handleURL(_ url: URL) {
 		// nullsign:// is NullSign's own scheme; feather:// stays for Feather-style links.
 		if url.scheme == "nullsign" || url.scheme == "feather" {
+			/// nullsign://<route>, from widgets and Home Screen actions
+			if url.scheme == "nullsign", let route = url.host.flatMap(AppRoute.init(rawValue:)) {
+				route.open()
+				return
+			}
 			/// feather://import-certificate?p12=<base64>&mobileprovision=<base64>&password=<base64>
 			if url.host == "import-certificate" {
 				guard
@@ -374,6 +374,20 @@ struct NullSignApp: App {
 		}
 	}
 
+	// Manual download to show progress in the header; completion reports the real outcome.
+	private func _importSharedApp(_ url: URL) {
+		_ = DownloadManager.shared.startArchive(from: url, id: "FeatherManualDownload_\(UUID().uuidString)") { error in
+			if let error = error {
+				UIAlertController.showErrorWithCopy(
+					title: .localized("Import Failed"),
+					message: error.localizedDescription
+				)
+			} else {
+				Toast.success(.localized("Imported successfully"), systemImage: "square.and.arrow.down.fill")
+			}
+		}
+	}
+
 	/// Imports a tweak file shared into the app. Archives are unpacked and scanned for
 	/// injectables; everything else is added directly. Cleans up its temp copy afterwards.
 	private func _importSharedTweak(_ url: URL) {
@@ -400,7 +414,9 @@ struct NullSignApp: App {
 			return
 		}
 
-		if ext == "zip" {
+		if ext == "zip", ZipListing.wrapsApps(destinationURL) {
+			_importSharedApp(destinationURL)
+		} else if ext == "zip" {
 			Task {
 				do {
 					let result = try await TweakExtractor.extract(fromZip: destinationURL)
@@ -468,8 +484,21 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 		_registerBackgroundTasks()
 
 		DownloadManager.shared.errorDelegate = self
+		AppRoute.installShortcuts()
+		WidgetManager.shared.start()
+		JobActivity.shared.start()
 
 		return true
+	}
+
+	func application(
+		_ application: UIApplication,
+		configurationForConnecting session: UISceneSession,
+		options: UIScene.ConnectionOptions
+	) -> UISceneConfiguration {
+		let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+		configuration.delegateClass = SceneDelegate.self
+		return configuration
 	}
 	
 	func application(
@@ -566,11 +595,12 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 	// iOS 17 and below.
 	private func _handleBackgroundDownload(task: BGProcessingTask) {
         task.expirationHandler = {
-            DownloadManager.shared.pauseAllDownloads()
+            // Also ends once the app is open again
+            if DownloadManager.shared.isAppInBackground { DownloadManager.shared.pauseAllDownloads(byUser: false) }
             task.setTaskCompleted(success: false)
         }
 
-        DownloadManager.shared.resumeAllDownloads()
+        DownloadManager.shared.resumeAllDownloads(byUser: false)
 
         let timeout: TimeInterval = 4 * 60
         let startTime = Date()
@@ -589,11 +619,13 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 	private func _handleBackgroundRefresh(task: BGAppRefreshTask) {
         let refreshTask = Task { @MainActor in
             UpdateNotifier.shared.scheduleBackgroundRefreshIfEnabled()
+            WidgetManager.scheduleRefresh()
             // Schedule a processing task if downloads are still pending.
             if !DownloadManager.shared.downloads.isEmpty {
                 self._scheduleBackgroundDownloadTask()
             }
             await UpdateNotifier.shared.performBackgroundCheck()
+            await WidgetManager.shared.refreshInBackground()
             task.setTaskCompleted(success: !Task.isCancelled)
         }
 

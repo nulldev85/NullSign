@@ -2,371 +2,355 @@
 //  DownloadLiveActivity.swift
 //  NullSignWidgetExtension
 //
-//  Created for Live Activity support
-//
 
 import ActivityKit
 import WidgetKit
 import SwiftUI
 import AppIntents
 
-// MARK: - App Intents for Live Activity Control
-
+// MARK: - Intents
+@available(iOS 17.0, *)
 struct PauseDownloadsIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Pause Downloads"
+	static var title: LocalizedStringResource = "Pause Downloads"
 
-    func perform() async throws -> some IntentResult {
-        NotificationCenter.default.post(name: NSNotification.Name("PauseDownloads"), object: nil)
-        return .result()
-    }
+	func perform() async throws -> some IntentResult {
+		NotificationCenter.default.post(name: NSNotification.Name("PauseDownloads"), object: nil)
+		return .result()
+	}
 }
 
+@available(iOS 17.0, *)
 struct ResumeDownloadsIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Resume Downloads"
+	static var title: LocalizedStringResource = "Resume Downloads"
 
-    func perform() async throws -> some IntentResult {
-        NotificationCenter.default.post(name: NSNotification.Name("ResumeDownloads"), object: nil)
-        return .result()
-    }
+	func perform() async throws -> some IntentResult {
+		NotificationCenter.default.post(name: NSNotification.Name("ResumeDownloads"), object: nil)
+		return .result()
+	}
 }
 
-/// Joins app names, truncating with an ellipsis past maxLength.
-private func formatAppNames(_ names: [String], maxLength: Int = 40) -> String {
-	if names.isEmpty {
-		return "Downloads"
-	}
+// MARK: - Activity
+struct DownloadLiveActivity: Widget {
+	/// The title sits below the camera, this lines the sides up with it
+	private static let _drop: CGFloat = 17
 
-	if names.count == 1 {
-		return names[0]
-	}
-
-	var result = ""
-	var count = 0
-
-	for (index, name) in names.enumerated() {
-		let separator = index > 0 ? ", " : ""
-		let potential = result + separator + name
-
-		if potential.count > maxLength {
-			// Add ellipsis if we have more items
-			if index < names.count - 1 {
-				result += "…"
+	var body: some WidgetConfiguration {
+		ActivityConfiguration(for: DownloadActivityAttributes.self) { context in
+			DownloadBanner(state: context.state, isStale: context.isStale)
+				.environment(\.colorScheme, .dark)
+				.activityBackgroundTint(.black.opacity(0.3))
+				.activitySystemActionForegroundColor(.white)
+				.widgetURL(context.attributes.link)
+		} dynamicIsland: { context in
+			let state = context.state
+			let tint = state.accent
+			return DynamicIsland {
+				DynamicIslandExpandedRegion(.leading) {
+					DownloadTile(state: state, tint: tint).padding(.leading, 4).padding(.top, Self._drop)
+				}
+				DynamicIslandExpandedRegion(.center) {
+					DownloadTitle(state: state, tint: tint).frame(maxWidth: .infinity, alignment: .leading)
+				}
+				DynamicIslandExpandedRegion(.trailing) {
+					DownloadControl(state: state, tint: tint).padding(.trailing, 4).padding(.top, Self._drop)
+				}
+				DynamicIslandExpandedRegion(.bottom) {
+					DownloadProgress(state: state, tint: tint, isStale: context.isStale)
+						// Without the text below it the bar sits where the corners start
+						.padding(.horizontal, state.bytes == nil ? 14 : 4)
+						.padding(.bottom, state.showsProgress && state.bytes == nil ? 8 : 0)
+						.padding(.top, 6)
+				}
+			} compactLeading: {
+				DownloadRing(state: state, tint: tint, size: 23, lineWidth: 2.5)
+			} compactTrailing: {
+				DownloadShortStatus(state: state, tint: tint)
+			} minimal: {
+				DownloadRing(state: state, tint: tint, size: 23, lineWidth: 2.5)
 			}
-			break
+			.widgetURL(context.attributes.link)
+			.keylineTint(tint)
 		}
+	}
+}
 
-		result = potential
-		count += 1
+// MARK: - Lock Screen
+private struct DownloadBanner: View {
+	let state: DownloadActivityAttributes.ContentState
+	let isStale: Bool
+
+	var body: some View {
+		let tint = state.accent
+		VStack(spacing: 14) {
+			HStack(spacing: 12) {
+				DownloadTile(state: state, tint: tint)
+				DownloadTitle(state: state, tint: tint)
+				Spacer(minLength: 0)
+				DownloadControl(state: state, tint: tint)
+			}
+			DownloadProgress(state: state, tint: tint, isStale: isStale)
+		}
+		.padding(16)
+	}
+}
+
+// MARK: - Parts
+private struct DownloadTile: View {
+	let state: DownloadActivityAttributes.ContentState
+	let tint: Color
+
+	var body: some View {
+		if let icon = state.appIcon {
+			WidgetAppIcon(name: "", data: icon, size: 44)
+		} else {
+			Image(systemName: state.icon)
+				.font(.system(size: 19, weight: .bold))
+				.foregroundStyle(tint)
+				.frame(width: 44, height: 44)
+				.background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+		}
+	}
+}
+
+private struct DownloadTitle: View {
+	let state: DownloadActivityAttributes.ContentState
+	let tint: Color
+
+	private var _status: String {
+		let label = state.label
+		return state.totalDownloads > 1 && state.resolvedPhase != .completed ? "\(label) · \(state.currentDownload)/\(state.totalDownloads)" : label
 	}
 
-	// If we didn't add all names, ensure ellipsis is there
-	if count < names.count && !result.hasSuffix("…") {
-		result += "…"
+	var body: some View {
+		VStack(alignment: .leading, spacing: 2) {
+			Text(state.appNames.isEmpty ? String(localized: "Downloads") : state.appNames.joined(separator: ", "))
+				.font(.headline)
+			Text(_status)
+				.font(.subheadline.weight(.medium))
+				.foregroundStyle(tint)
+				.monospacedDigit()
+		}
+		.lineLimit(1)
+	}
+}
+
+/// Pauses and resumes where buttons work, shows the percentage where they don't
+private struct DownloadControl: View {
+	let state: DownloadActivityAttributes.ContentState
+	let tint: Color
+
+	var body: some View {
+		if #available(iOS 17.0, *), state.resolvedPhase == .paused {
+			Button(intent: ResumeDownloadsIntent()) { _face("play.fill") }.buttonStyle(.plain)
+		} else if #available(iOS 17.0, *), state.resolvedPhase == .downloading {
+			Button(intent: PauseDownloadsIntent()) { _face("pause.fill") }.buttonStyle(.plain)
+		} else if state.showsProgress {
+			Text(state.percent)
+				.font(.system(.title3, design: .rounded).bold())
+				.foregroundStyle(tint)
+				.monospacedDigit()
+				.fixedSize()
+				.frame(height: 44)
+		} else if state.appIcon != nil {
+			_face(state.icon)
+		}
 	}
 
-	return result
+	private func _face(_ symbol: String) -> some View {
+		Image(systemName: symbol)
+			.font(.system(size: 17, weight: .bold))
+			.foregroundStyle(tint)
+			.frame(width: 44, height: 44)
+			.background(tint.opacity(0.18), in: Circle())
+	}
+}
+
+private struct DownloadProgress: View {
+	let state: DownloadActivityAttributes.ContentState
+	let tint: Color
+	let isStale: Bool
+
+	var body: some View {
+		if state.showsProgress {
+			VStack(spacing: 7) {
+				_bar
+				if let bytes = state.bytes {
+					HStack(spacing: 8) {
+						Text(bytes)
+						Spacer(minLength: 0)
+						if let details = _details { Text(details) }
+					}
+					.font(.footnote)
+					.foregroundStyle(.secondary)
+					.monospacedDigit()
+					.lineLimit(1)
+					.minimumScaleFactor(0.8)
+				}
+			}
+		}
+	}
+
+	/// Without a button the percentage takes its place
+	private var _details: String? {
+		if #available(iOS 17.0, *) { state.remaining ?? state.percent } else { state.remaining }
+	}
+
+	@ViewBuilder
+	private var _bar: some View {
+		if let range = state.range, !isStale {
+			// Keeps moving between updates
+			ProgressView(timerInterval: range, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+				.tint(tint)
+		} else {
+			ProgressView(value: state.progress).tint(tint)
+		}
+	}
+}
+
+private struct DownloadRing: View {
+	let state: DownloadActivityAttributes.ContentState
+	let tint: Color
+	let size: CGFloat
+	let lineWidth: CGFloat
+
+	var body: some View {
+		if state.showsProgress || state.resolvedPhase == .completed {
+			ZStack {
+				Circle().stroke(tint.opacity(0.25), lineWidth: lineWidth)
+				Circle()
+					.trim(from: 0, to: state.progress)
+					.stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+					.rotationEffect(.degrees(-90))
+				// The signature is too wide to fit
+				Image(systemName: state.resolvedPhase == .signing ? "pencil" : state.icon)
+					.font(.system(size: size * 0.46, weight: .bold))
+					.foregroundStyle(tint)
+			}
+			.padding(lineWidth / 2)
+			.frame(width: size, height: size)
+		} else {
+			Image(systemName: state.icon)
+				.font(.system(size: size * 0.7, weight: .semibold))
+				.foregroundStyle(tint)
+				.frame(height: size)
+		}
+	}
+}
+
+private struct DownloadShortStatus: View {
+	let state: DownloadActivityAttributes.ContentState
+	let tint: Color
+
+	private var _text: String {
+		if state.showsProgress { return state.percent }
+		return state.needsReview == true ? String(localized: "Review") : state.label
+	}
+
+	var body: some View {
+		Group {
+			// Some languages need a whole sentence
+			if _text.count <= 12 { Text(_text) } else { Image(systemName: "ellipsis") }
+		}
+		.font(.system(size: 14, weight: .semibold, design: .rounded))
+		.foregroundStyle(tint)
+		.monospacedDigit()
+		.lineLimit(1)
+		.minimumScaleFactor(0.7)
+		.frame(maxWidth: 64)
+		.fixedSize(horizontal: true, vertical: false)
+	}
+}
+
+// MARK: - State
+private extension DownloadActivityAttributes {
+	/// Whatever is being signed or installed is already open in the app
+	var link: URL? { isJob == true ? nil : WidgetLink.downloads }
+}
+
+private extension DownloadActivityAttributes.ContentState {
+	var progress: Double { resolvedPhase == .completed ? 1 : min(max(overallProgress, 0), 1) }
+	var percent: String { progress.formatted(.percent.precision(.fractionLength(0))) }
+
+	var icon: String { needsReview == true ? "exclamationmark.shield.fill" : resolvedPhase.icon }
+	var label: String { needsReview == true ? String(localized: "Needs review") : resolvedPhase.label }
+
+	/// Only there when the certificate allows an app group
+	var appIcon: Data? {
+		guard totalDownloads == 1, let name = appNames.first else { return nil }
+		return WidgetSnapshot.load()?.downloads.first { $0.name == name }?.icon
+	}
+
+	/// Signing only knows how many apps are done, and imports before it know nothing yet
+	var showsProgress: Bool {
+		switch resolvedPhase {
+		case .importing, .installing: overallProgress > 0
+		case .signing: totalDownloads > 1 && currentDownload < totalDownloads
+		case .completed: false
+		default: true
+		}
+	}
+
+	/// When it would have started and will end at the current speed
+	var range: ClosedRange<Date>? {
+		guard
+			resolvedPhase == .downloading, let end = estimatedCompletionDate, end > lastUpdateTime,
+			progress > 0, progress < 1
+		else { return nil }
+		let left = end.timeIntervalSince(lastUpdateTime)
+		return lastUpdateTime.addingTimeInterval(-left * progress / (1 - progress))...end
+	}
+
+	var bytes: String? {
+		guard resolvedPhase == .downloading || resolvedPhase == .paused, totalBytesExpected > 1 else { return nil }
+		let format = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .binary) }
+		return "\(format(totalBytesDownloaded)) / \(format(totalBytesExpected))"
+	}
+
+	/// Speed and time left as plain text, a running timer takes the whole row
+	var remaining: String? {
+		guard resolvedPhase == .downloading, bytesPerSecond > 0 else { return nil }
+		let speed = ByteCountFormatter.string(fromByteCount: bytesPerSecond, countStyle: .binary) + "/s"
+		guard let end = estimatedCompletionDate, end > lastUpdateTime else { return speed }
+		let formatter = DateComponentsFormatter()
+		formatter.unitsStyle = .abbreviated
+		formatter.maximumUnitCount = 2
+		formatter.allowedUnits = [.hour, .minute, .second]
+		guard let left = formatter.string(from: min(max(end.timeIntervalSince(lastUpdateTime), 1), 86_400)) else { return speed }
+		return "\(speed) · \(String(localized: "\(left) left"))"
+	}
+
+	var accent: Color {
+		switch resolvedPhase {
+		case .queued: .secondary
+		case .downloading, .importing, .signing, .installing: _appTint
+		case .paused: _warning
+		case .completed: needsReview == true ? _warning : _success
+		}
+	}
+
+	// NullSign's status colors
+	private var _warning: Color { Color(red: 1, green: 0.624, blue: 0.039) }
+	private var _success: Color { Color(red: 0.188, green: 0.82, blue: 0.349) }
+
+	/// Lifted when it's too dark to read, the background always is
+	private var _appTint: Color {
+		guard let tint, tint.count == 3 else { return Color(red: 0, green: 0.58, blue: 1) }
+		let luminance = 0.299 * tint[0] + 0.587 * tint[1] + 0.114 * tint[2]
+		let mixed = tint.map { $0 + (1 - $0) * max(0, 0.5 - luminance) }
+		return Color(red: mixed[0], green: mixed[1], blue: mixed[2])
+	}
 }
 
 private extension DownloadPhase {
-	var tint: Color {
-		switch self {
-		case .queued: return .secondary
-		case .downloading: return .blue
-		case .paused: return .orange
-		case .importing, .signing: return .purple
-		case .completed: return .green
-		}
-	}
-
 	var label: String {
 		switch self {
-		case .queued: return "Queued"
-		case .downloading: return "Downloading"
-		case .paused: return "Paused"
-		case .importing: return "Importing"
-		case .signing: return "Signing"
-		case .completed: return "Done"
+		case .queued: String(localized: "Queued")
+		case .downloading: String(localized: "Downloading")
+		case .paused: String(localized: "Paused")
+		case .importing: String(localized: "Importing")
+		case .signing: String(localized: "Signing")
+		case .installing: String(localized: "Installing")
+		case .completed: String(localized: "Done")
 		}
 	}
-}
-
-private struct PhaseBadge: View {
-	let state: DownloadActivityAttributes.ContentState
-	var size: CGFloat = 24
-	var lineWidth: CGFloat = 2
-
-	@ViewBuilder var body: some View {
-		switch state.resolvedPhase {
-		case .paused:
-			Button(intent: ResumeDownloadsIntent()) { ring }.buttonStyle(.plain)
-		case .downloading:
-			Button(intent: PauseDownloadsIntent()) { ring }.buttonStyle(.plain)
-		default:
-			ring
-		}
-	}
-
-	private var ring: some View {
-		let phase = state.resolvedPhase
-		return ZStack {
-			Circle()
-				.stroke(phase.tint.opacity(0.3), lineWidth: lineWidth)
-
-			Circle()
-				.trim(from: 0, to: phase == .completed ? 1 : state.overallProgress)
-				.stroke(phase.tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-				.rotationEffect(.degrees(-90))
-
-			Image(systemName: phase.icon)
-				.font(.system(size: size * 0.45))
-				.foregroundColor(phase.tint)
-		}
-		.frame(width: size, height: size)
-	}
-}
-
-struct DownloadLiveActivity: Widget {
-  var body: some WidgetConfiguration {
-    ActivityConfiguration(for: DownloadActivityAttributes.self) { context in
-      // Lock screen/banner UI
-      DownloadLiveActivityView(context: context)
-        .activityBackgroundTint(Color.black.opacity(0.3))
-        .activitySystemActionForegroundColor(Color.white)
-
-    } dynamicIsland: { context in
-      DynamicIsland {
-        // Expanded UI — single, clean center layout
-        DynamicIslandExpandedRegion(.center) {
-          VStack(spacing: 6) {
-            // App names - formatted with ellipsis if needed
-            Text(formatAppNames(context.state.appNames, maxLength: 30))
-              .font(.subheadline)
-              .fontWeight(.medium)
-              .lineLimit(1)
-              .truncationMode(.tail)
-              .multilineTextAlignment(.center)
-
-            HStack(spacing: 8) {
-              PhaseBadge(state: context.state)
-
-              ProgressView(value: context.state.overallProgress)
-                .tint(context.state.resolvedPhase.tint)
-                .frame(maxWidth: .infinity)
-                .scaleEffect(x: 1, y: 1.5, anchor: .center)
-
-              if context.state.resolvedPhase == .downloading {
-                Text(formatSpeed(context.state.bytesPerSecond))
-                  .font(.caption)
-                  .foregroundColor(.secondary)
-                  .monospacedDigit()
-              } else {
-                Text(context.state.resolvedPhase.label)
-                  .font(.caption)
-                  .fontWeight(.semibold)
-                  .foregroundColor(context.state.resolvedPhase.tint)
-              }
-            }
-
-            if context.state.resolvedPhase == .downloading || context.state.resolvedPhase == .paused {
-              HStack(spacing: 4) {
-                Text(formatBytes(context.state.totalBytesDownloaded))
-                Text("/")
-                Text(formatBytes(context.state.totalBytesExpected))
-              }
-              .font(.caption2)
-              .foregroundColor(.secondary)
-            }
-
-            Text(context.state.totalDownloads > 1
-              ? "\(context.state.resolvedPhase.label) \(Int(context.state.overallProgress * 100))% • \(context.state.currentDownload)/\(context.state.totalDownloads)"
-              : "\(context.state.resolvedPhase.label) \(Int(context.state.overallProgress * 100))%")
-              .font(.caption)
-              .foregroundColor(context.state.resolvedPhase.tint)
-          }
-          .padding(.horizontal, 8)
-        }
-
-        DynamicIslandExpandedRegion(.leading) { EmptyView() }
-        DynamicIslandExpandedRegion(.trailing) { EmptyView() }
-        DynamicIslandExpandedRegion(.bottom) { EmptyView() }
-
-      } compactLeading: {
-        // Compact leading (left side of notch)
-        HStack(spacing: 0) {
-          ZStack {
-            Circle()
-              .stroke(context.state.resolvedPhase.tint.opacity(0.3), lineWidth: 2)
-              .frame(width: 20, height: 20)
-
-            Circle()
-              .trim(from: 0, to: context.state.overallProgress)
-              .stroke(context.state.resolvedPhase.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-              .frame(width: 20, height: 20)
-              .rotationEffect(.degrees(-90))
-
-            Image(systemName: context.state.resolvedPhase.icon)
-              .font(.system(size: 10))
-              .foregroundColor(context.state.resolvedPhase.tint)
-          }
-
-          Text(" ")
-            .opacity(0)
-        }
-
-      } compactTrailing: {
-        // Compact trailing (right side of notch)
-        if context.state.resolvedPhase == .completed {
-          HStack(spacing: 2) {
-            Image(systemName: "checkmark.circle.fill")
-            Text("Done")
-              .fontWeight(.semibold)
-          }
-          .font(.caption2)
-          .foregroundColor(.green)
-        } else {
-          Text("\(Int(context.state.overallProgress * 100))%")
-            .font(.caption2)
-            .fontWeight(.semibold)
-            .foregroundColor(context.state.resolvedPhase.tint)
-        }
-
-      } minimal: {
-        // Minimal UI (when multiple activities are active)
-        ZStack {
-          Circle()
-            .stroke(context.state.resolvedPhase.tint.opacity(0.3), lineWidth: 2)
-            .frame(width: 18, height: 18)
-
-          Circle()
-            .trim(from: 0, to: context.state.overallProgress)
-            .stroke(context.state.resolvedPhase.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .frame(width: 18, height: 18)
-            .rotationEffect(.degrees(-90))
-
-          Image(systemName: context.state.resolvedPhase.icon)
-            .font(.system(size: 9))
-            .foregroundColor(context.state.resolvedPhase.tint)
-        }
-      }
-      .widgetURL(URL(string: "feather://downloads"))
-      .keylineTint(context.state.resolvedPhase.tint)
-    }
-  }
-
-  private func formatBytes(_ bytes: Int64) -> String {
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .binary
-    formatter.allowedUnits = [.useKB, .useMB, .useGB]
-    formatter.includesUnit = true
-    formatter.isAdaptive = true
-    return formatter.string(fromByteCount: bytes)
-  }
-
-  private func formatSpeed(_ bytesPerSecond: Int64) -> String {
-    // Guard against negative or invalid values
-    guard bytesPerSecond > 0 else {
-      return "0 KB/s"
-    }
-
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .binary
-    formatter.allowedUnits = [.useKB, .useMB, .useGB]
-    formatter.includesUnit = true
-    formatter.isAdaptive = true
-    return formatter.string(fromByteCount: bytesPerSecond) + "/s"
-  }
-}
-
-struct DownloadLiveActivityView: View {
-  let context: ActivityViewContext<DownloadActivityAttributes>
-
-  var body: some View {
-    VStack(spacing: 10) {
-      HStack(spacing: 10) {
-        PhaseBadge(state: context.state, size: 28, lineWidth: 3)
-
-        VStack(alignment: .leading, spacing: 2) {
-          Text(formatAppNames(context.state.appNames, maxLength: 35))
-            .font(.subheadline)
-            .fontWeight(.bold)
-            .lineLimit(1)
-            .truncationMode(.tail)
-
-          Text(context.state.totalDownloads > 1
-            ? "\(context.state.resolvedPhase.label) (\(context.state.currentDownload)/\(context.state.totalDownloads))"
-            : context.state.resolvedPhase.label)
-            .font(.caption)
-            .foregroundColor(context.state.resolvedPhase.tint)
-        }
-
-        Spacer()
-
-        Text("\(Int(context.state.overallProgress * 100))%")
-          .font(.title3)
-          .fontWeight(.bold)
-          .foregroundColor(context.state.resolvedPhase.tint)
-      }
-
-      VStack(spacing: 4) {
-        ProgressView(value: context.state.overallProgress)
-          .tint(context.state.resolvedPhase.tint)
-
-        HStack {
-          if context.state.resolvedPhase == .downloading {
-            Text(formatSpeed(context.state.bytesPerSecond))
-              .font(.caption2)
-              .foregroundColor(.secondary)
-          } else {
-            Text(context.state.resolvedPhase.label)
-              .font(.caption2)
-              .fontWeight(.semibold)
-              .foregroundColor(context.state.resolvedPhase.tint)
-          }
-
-          Spacer()
-
-          if context.state.resolvedPhase == .downloading, let completionDate = context.state.estimatedCompletionDate {
-            HStack(spacing: 3) {
-              Image(systemName: "clock")
-              Text(timerInterval: Date()...completionDate, countsDown: true)
-            }
-            .font(.caption2)
-            .foregroundColor(.secondary)
-          }
-
-          Spacer()
-
-          if context.state.resolvedPhase == .downloading || context.state.resolvedPhase == .paused {
-            Text("\(formatBytes(context.state.totalBytesDownloaded)) / \(formatBytes(context.state.totalBytesExpected))")
-              .font(.caption2)
-              .foregroundColor(.secondary)
-          }
-        }
-      }
-    }
-    .padding(16)
-  }
-
-  private func formatBytes(_ bytes: Int64) -> String {
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .binary
-    formatter.allowedUnits = [.useKB, .useMB, .useGB]
-    formatter.includesUnit = true
-    formatter.isAdaptive = true
-    return formatter.string(fromByteCount: bytes)
-  }
-
-  private func formatSpeed(_ bytesPerSecond: Int64) -> String {
-    // Guard against negative or invalid values
-    guard bytesPerSecond > 0 else {
-      return "0 KB/s"
-    }
-
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .binary
-    formatter.allowedUnits = [.useKB, .useMB, .useGB]
-    formatter.includesUnit = true
-    formatter.isAdaptive = true
-    return formatter.string(fromByteCount: bytesPerSecond) + "/s"
-  }
 }

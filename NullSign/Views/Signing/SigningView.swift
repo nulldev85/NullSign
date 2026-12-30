@@ -32,19 +32,6 @@ struct SigningView: View {
 		certificates.selected(_temporaryCertificate)
 	}
 
-	private func _provisioningIdentifier() -> String? {
-		guard
-			let cert = _selectedCert(),
-			let decoded = Storage.shared.getProvisionFileDecoded(for: cert),
-			let appId = decoded.Entitlements?["application-identifier"]?.value as? String
-		else {
-			return nil
-		}
-
-		let bundleId = appId.drop { $0 != "." }.dropFirst()
-		guard !bundleId.isEmpty, !bundleId.contains("*") else { return nil }
-		return String(bundleId)
-	}
 	
 	var app: AppInfoPresentable
 	
@@ -68,11 +55,14 @@ struct SigningView: View {
 							_signBarSpace
 						}
 						.scrollContentBackground(.hidden)
+						.disabled(_isSigning)
+						.overlay { _signBar }
 						Form {
 							_advanced(proxy)
 							_signBarSpace
 						}
 						.scrollContentBackground(.hidden)
+						.disabled(_isSigning)
 					}
 					.nullSignPage()
 				} else {
@@ -83,9 +73,10 @@ struct SigningView: View {
 					}
 					.scrollContentBackground(.hidden)
 					.nullSignPage()
+					.disabled(_isSigning)
+					.overlay { _signBar }
 				}
 			}
-			.disabled(_isSigning)
 			.animation(.smooth, value: _isSigning)
 			.overlay {
 				VStack(spacing: 0) {
@@ -168,7 +159,7 @@ extension SigningView {
 			app: app,
 			options: $_temporaryOptions,
 			appIcon: $appIcon,
-			identifierSuggestion: _provisioningIdentifier()
+			identifierSuggestion: Storage.shared.provisionIdentifier(for: _selectedCert(), app: app.identifier)
 		)
 		_cert()
 	}
@@ -194,12 +185,14 @@ extension SigningView {
 	private func _cert() -> some View {
 		NBSection(.localized("Signing")) {
 			if let cert = _selectedCert() {
-				NavigationLink {
-					CertificatesView(selectedCert: $_temporaryCertificate)
-				} label: {
-					CertificatesCellView(
-						cert: cert
-					)
+				AppCapabilitiesRows(app: app, certificate: cert, identifier: _temporaryOptions.appIdentifier) {
+					NavigationLink {
+						CertificatesView(selectedCert: $_temporaryCertificate)
+					} label: {
+						CertificatesCellView(
+							cert: cert
+						)
+					}
 				}
 			} else {
 				Text(.localized("No Certificate"))
@@ -243,6 +236,8 @@ extension SigningView {
 		NBHaptic.tap()
 		_isSigning = true
 		if _autoShowLogs { _isLogPresenting = true }
+		let name = _temporaryOptions.appName ?? app.name ?? .localized("Unknown")
+		JobActivity.shared.begin(.signing, name)
 
 		FR.signPackageFile(
 			app,
@@ -252,11 +247,19 @@ extension SigningView {
 		) { result in
 			switch result {
 			case .failure(let error):
+				JobActivity.shared.finish(.signing, .failed)
 				// Keep the sheet open so the user can fix and retry.
 				_isSigning = false
-				Toast.error(error.localizedDescription, duration: .sticky)
+				if error is EscapeScanGate.Cancelled {
+					Toast.info(error.localizedDescription, systemImage: "checkmark.shield")
+				} else {
+					DownloadAlert.reportSigning(failed: [name])
+					Toast.error(error.localizedDescription, duration: .sticky)
+				}
 			case .success(let signed):
 				_isSigning = false
+				JobActivity.shared.finish(.signing, .done)
+				DownloadAlert.reportSigning(signed: [name])
 				Toast.success(.localized("Signed successfully"), systemImage: "checkmark.seal.fill")
 
 				let finish = {

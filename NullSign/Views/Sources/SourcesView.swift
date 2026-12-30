@@ -8,29 +8,29 @@ import CoreData
 import AltSourceKit
 import SwiftUI
 import NimbleViews
-import NimbleExtensions
 
 // MARK: - View
-/// NullSign's Apps tab: the catalog in NullSign's look (overview, search, All
-/// Apps, repository cards) on NullSign's sources (favorites, sorting,
-/// selecting to delete, hiding from All, app links).
 struct SourcesView: View {
+	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@Environment(\.scenePhase) private var scenePhase
-	@Environment(\.accessibilityReduceMotion) private var _reduceMotion
 	@StateObject var viewModel = SourcesViewModel.shared
 	@State private var _isAddingPresenting = false
-	@State private var _addingSourceLoading = false
 	@State private var _searchText = ""
 	@State private var _shouldNavigateToAllRepos = false
 	@State private var _activeIndividualSource: AltSource? = nil
 	@State private var _isEditMode = false
 	@State private var _selectedSources: Set<AltSource> = []
+	@State private var _groupEditor: GroupEditor?
+	@State private var _isChoosingFavoriteSources = false
+	@State private var _isShowingHiddenApps = false
+	@State private var _favorites = SourceCollections.Matches()
+	@State private var _collection: Collection?
+	@AppStorage(SourcesLayoutPicker.key) private var _isGrid = false
+	@AppStorage("NullSign.sourcesShowAppCount") private var _showsAppCount = true
 
-	@AppStorage("Feather.sourcesTabShowAllReposDirectly")
-	private var _sourcesTabShowAllReposDirectly: Bool = false
 	@AppStorage("NullSign.sourcesSort") private var _sort: SourceSort = .name
 	@AppStorage("NullSign.sourcesSortAscending") private var _sortAscending = true
-	@ObservedObject private var _favorites = SourceFavorites.shared
+	@ObservedObject private var _collections = SourceCollections.shared
 
 	/// Sources not excluded from "All Repositories"
 	private var _nonExcludedSources: [AltSource] {
@@ -43,19 +43,7 @@ struct SourcesView: View {
 	@ObservedObject var appNavigationManager = AppNavigationManager.shared
 
 	private var _filteredSources: [AltSource] {
-		_sources.filter { source in
-			guard !_searchText.isEmpty else { return true }
-			return (source.name?.localizedCaseInsensitiveContains(_searchText) ?? false) ||
-				(source.sourceURL?.absoluteString.localizedCaseInsensitiveContains(_searchText) ?? false)
-		}
-	}
-
-	private var _loadedAppCount: Int {
-		_sources.compactMap { viewModel.sources[$0] }.reduce(0) { $0 + $1.apps.count }
-	}
-
-	private var _isLoadingCatalog: Bool {
-		!viewModel.isFinished && _loadedAppCount == 0
+		_sources.filter { _searchText.isEmpty || ($0.name?.localizedCaseInsensitiveContains(_searchText) ?? false) }
 	}
 
 	@FetchRequest(
@@ -66,16 +54,21 @@ struct SourcesView: View {
 
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Apps"), displayMode: .inline) {
+		NBNavigationView(.localized("Sources")) {
 			mainContent
+				.background { SourcesReselectSetup() }
+				.navigationDestination(isPresented: $_shouldNavigateToAllRepos) {
+					_apps(_nonExcludedSources)
+				}
 		}
-		.tint(NullSignStyle.accent)
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)
 		}
 		.onAppear {
 			handlePendingNavigation(appNavigationManager.pendingAppNavigation)
+			_openPendingRoute(appNavigationManager.pendingRoute)
 		}
+		.onChange(of: appNavigationManager.pendingRoute, perform: _openPendingRoute)
 		.onChange(of: appNavigationManager.pendingAppNavigation) { pendingNavigation in
 			handlePendingNavigation(pendingNavigation)
 		}
@@ -95,165 +88,257 @@ struct SourcesView: View {
 
 	@ViewBuilder
 	private var mainContent: some View {
-		if _sourcesTabShowAllReposDirectly && !_sources.isEmpty {
-			allRepositoriesDirectView
-		} else {
+		switch _sources.isEmpty ? .list : _collections.home {
+		case .list:
 			sourcesListView
+		case .all:
+			_homeApps(_nonExcludedSources)
+		case .favorites:
+			_homeApps(_collections.favoriteSources(_sources), title: .localized("Favorite Apps"), favoritesOnly: true)
+		case .group(let id):
+			if let group = _collections.group(id) {
+				_homeApps(group.resolve(_sources), title: group.name)
+			} else {
+				sourcesListView
+			}
 		}
 	}
 
-	@ViewBuilder
-	private var allRepositoriesDirectView: some View {
+	private func _apps(_ sources: [AltSource], title: String? = nil, favoritesOnly: Bool = false, isRoot: Bool = false) -> SourceAppsView {
 		SourceAppsView(
-			object: _nonExcludedSources,
+			object: sources,
 			viewModel: viewModel,
 			onRefresh: {
 				await self.viewModel.fetchSources(self._sources, refresh: true)
 			},
-			isSourcesRoot: true
+			isSourcesRoot: isRoot,
+			title: title,
+			favoritesOnly: favoritesOnly
 		)
-		.nullSignPage()
-		.toolbar {
-			ToolbarItem(placement: .topBarTrailing) {
-				Button {
-					_isAddingPresenting = true
-				} label: {
-					Label(.localized("Add Source"), systemImage: "plus")
-				}
-				.disabled(_addingSourceLoading)
-			}
-		}
-		.sheet(isPresented: $_isAddingPresenting) {
-			SourcesAddView()
-				.adaptiveSheetSizing()
-		}
 	}
 
-	private var sourcesListView: some View {
-		List {
-			NullSignOverviewBanner(
-				title: "Your catalog",
-				value: _isLoadingCatalog ? "…" : _loadedAppCount.formatted(),
-				detail: !viewModel.isFinished
-					? "Updating your repositories…"
-					: "Apps from \(_sources.count) \(_sources.count == 1 ? "repository" : "repositories")",
-				systemImage: "square.grid.2x2.fill"
-			)
-			.nullSignListRow(top: 0, bottom: 0, horizontal: 0)
-
-			if _sources.isEmpty {
-				NoRepositoriesView { _isAddingPresenting = true }
-					.nullSignListRow(top: 40, bottom: 30)
-			} else {
-				NullSignSearchField(prompt: .localized("Search"), text: $_searchText)
-					.nullSignListRow(top: 4, bottom: 6)
-
-				if _searchText.isEmpty && !_isEditMode {
-					allRepositoriesRow
-						.nullSignListRow(top: 6, bottom: 4)
-				}
-
-				repositoriesSection
-
-				if _filteredSources.isEmpty {
-					Text("No repositories match “\(_searchText)”.")
-						.font(.roundedUI(.subheadline))
-						.foregroundStyle(NullSignStyle.muted)
-						.frame(maxWidth: .infinity)
-						.nullSignListRow(top: 24, bottom: 24)
+	private func _homeApps(_ sources: [AltSource], title: String? = nil, favoritesOnly: Bool = false) -> some View {
+		_apps(sources, title: title, favoritesOnly: favoritesOnly, isRoot: true)
+			.id(_collections.home)
+			.tabPage()
+			.toolbar {
+				NBToolbarButton(
+					.localized("Add"),
+					systemImage: "plus",
+					style: .icon,
+					placement: .topBarTrailing
+				) {
+					_isAddingPresenting = true
 				}
 			}
+			.sheet(isPresented: $_isAddingPresenting) {
+				SourcesAddView()
+					.adaptiveSheetSizing()
+			}
+	}
+
+	@ViewBuilder
+	private var sourcesListView: some View {
+		Group {
+			if _isGrid {
+				ScrollView {
+					LazyVStack(spacing: 12) { _sections }
+						.padding(.horizontal)
+						.padding(.bottom)
+				}
+			} else {
+				NBListAdaptable { _sections }
+			}
 		}
-		.listStyle(.plain)
-		// Section labels are short rows; don't pad them up to 44pt.
-		.environment(\.defaultMinListRowHeight, 0)
-		.scrollContentBackground(.hidden)
-		.nullSignPage()
-		.scrollDismissesKeyboard(.interactively)
+		.pinnedSearch(text: $_searchText, prompt: .localized("Search"))
+		.overlay {
+			emptyStateView
+		}
+		.tabPage()
 		.toolbar {
 			toolbarContent
 		}
 		.refreshable {
 			await viewModel.fetchSources(_sources, refresh: true)
-			NBHaptic.tap(.light)
 		}
 		.sheet(isPresented: $_isAddingPresenting) {
 			SourcesAddView()
 				.adaptiveSheetSizing()
 		}
+		.sheet(item: $_groupEditor) { editor in
+			SourceGroupEditorView(group: editor.group, selection: editor.selection)
+		}
+		.sheet(isPresented: $_isChoosingFavoriteSources) {
+			FavoriteSourcesView()
+		}
+		.navigationDestination(isPresented: $_isShowingHiddenApps) {
+			HiddenAppsView()
+		}
+		.navigationDestination(isPresented: Binding(get: { _collection != nil }, set: { if !$0 { _collection = nil } })) {
+			_collection.map(_destination)
+		}
+		.task(id: [_collections.favoriteApps, _collections.favoriteScope, viewModel.sources.count] as [AnyHashable]) {
+			let favorites = _collections.favoriteApps
+			let repositories = _collections.favoriteSources(_sources).compactMap { viewModel.sources[$0] }
+			_favorites = await Task.detached(priority: .utility) {
+				SourceCollections.matches(of: favorites, in: repositories)
+			}.value
+		}
 	}
 
-	// MARK: All Apps
-	/// The whole catalog, from every repository not hidden from All.
-	private var allRepositoriesRow: some View {
-		ZStack {
-			NavigationLink(isActive: $_shouldNavigateToAllRepos) {
-				SourceAppsView(
-					object: _nonExcludedSources,
-					viewModel: viewModel,
-					onRefresh: {
-						await self.viewModel.fetchSources(self._sources, refresh: true)
+	@ViewBuilder
+	private var _sections: some View {
+		if !_filteredSources.isEmpty {
+			Section {
+				if !_isGrid {
+					_allRepositoriesItem()
+					_collectionItems
+				} else if _fillsRow(_collections.groups.count + (_collections.favoriteApps.isEmpty ? 1 : 2)) {
+					CollectionTileGrid {
+						_allRepositoriesItem()
+						_collectionItems
 					}
-				)
-				.nullSignPage()
-			} label: {
-				EmptyView()
-			}
-			.opacity(0)
-			.onChange(of: _shouldNavigateToAllRepos) { isActive in
-				if isActive {
-					_activeIndividualSource = nil
+				} else {
+					_allRepositoriesItem(isWide: true)
+					CollectionTileGrid { _collectionItems }
 				}
 			}
+			.disabled(_isEditMode)
 
-			_allAppsCard
+			repositoriesSection
 		}
 	}
 
-	private var _allAppsCard: some View {
-		let iconURLs = _nonExcludedSources.compactMap { source in
-			SourceAssetURL.resolve(
-				viewModel.sources[source]?.currentIconURL ?? source.iconURL,
-				relativeTo: source.sourceURL
-			)
-		}
+	/// Phones show two tiles per row, so an odd one out goes full width instead of leaving a hole
+	private func _fillsRow(_ count: Int) -> Bool {
+		horizontalSizeClass != .compact || count.isMultiple(of: 2)
+	}
 
-		return HStack(spacing: 14) {
-			if iconURLs.isEmpty {
-				NullSignIconTile(systemImage: "square.grid.2x2.fill", tint: NullSignStyle.accent, size: 48, filled: true)
-			} else {
-				SourceIconStack(urls: iconURLs, size: 40)
+	private func _allRepositoriesItem(isWide: Bool = false) -> some View {
+		_collectionItem(
+			.localized("All Repositories"),
+			subtitle: .localized("See all apps from your sources"),
+			count: _appCount(_nonExcludedSources),
+			previews: Array(_nonExcludedSources.filter { viewModel.sources[$0] != nil }.compactMap(\.iconURL).prefix(3)),
+			isWide: isWide
+		) {
+			_activeIndividualSource = nil
+			_shouldNavigateToAllRepos = true
+		} icon: {
+			SymbolTile(systemImage: TabEnum.sources.icon, size: $0)
+		}
+	}
+
+	@ViewBuilder
+	private var _collectionItems: some View {
+		if !_collections.favoriteApps.isEmpty {
+			_collectionItem(
+				.localized("Favorite Apps"),
+				subtitle: _collections.favoriteScope == nil
+					? .localized("From all sources")
+					: .localized("From %lld sources", arguments: _collections.favoriteSources(_sources).count),
+				count: _favorites.count
+			) {
+				_collection = .favorites
+			} icon: {
+				SourceCollectionIcon(icons: _favorites.icons, systemImage: "star.fill", badge: "star.fill", size: $0)
 			}
+			.contextMenu { _favoritesMenu }
+		}
 
-			VStack(alignment: .leading, spacing: 2) {
-				Text(.localized("All Apps"))
-					.font(.roundedUI(.headline))
-					.foregroundStyle(.white)
-				Text(_catalogSummary)
-					.font(.roundedUI(.subheadline))
-					.foregroundStyle(NullSignStyle.muted)
+		ForEach(_collections.groups) { group in
+			let sources = group.resolve(_sources)
+			_collectionItem(
+				group.name,
+				subtitle: sources.compactMap(\.name).joined(separator: ", "),
+				count: _appCount(sources)
+			) {
+				_collection = .group(group.id)
+			} icon: {
+				SourceCollectionIcon(icons: sources.compactMap(\.iconURL), systemImage: "rectangle.stack.fill", size: $0)
 			}
-
-			Spacer(minLength: 8)
-
-			Image(systemName: "chevron.right")
-				.font(.roundedUI(.footnote, weight: .semibold))
-				.foregroundStyle(NullSignStyle.faint)
+			.contextMenu { _groupMenu(group) }
+			.swipeActions {
+				Button(.localized("Delete"), systemImage: "trash", role: Confirmation.deleteSourceGroups.swipeRole()) {
+					Confirmation.delete(group)
+				}
+				.tint(NullSignStyle.danger)
+				Button(.localized("Edit"), systemImage: "pencil") {
+					_groupEditor = GroupEditor(group: group)
+				}
+			}
 		}
-		.padding(14)
-		.nullSignSurface()
-		.contentShape(RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous))
 	}
 
-	private var _catalogSummary: String {
-		if !viewModel.isFinished {
-			return .localized("Updating…")
+	@ViewBuilder
+	private func _collectionItem(
+		_ title: String,
+		subtitle: String,
+		count: Int?,
+		previews: [URL] = [],
+		isWide: Bool = false,
+		open: @escaping () -> Void,
+		@ViewBuilder icon: @escaping (CGFloat) -> some View
+	) -> some View {
+		let count = _showsAppCount ? count : nil
+		if _isGrid {
+			Button(action: open) {
+				CollectionTile(title: title, caption: count.map(ASRepository.countTitle), previews: previews, isWide: isWide) { icon(44) }
+			}
+			.buttonStyle(.plain)
+		} else {
+			CollectionRow(title: title, subtitle: subtitle, count: count, action: open) { icon(54) }
 		}
-		let sources = _sources.count == 1 ? "1 source" : "\(_sources.count.formatted()) sources"
-		return "\(_loadedAppCount.formatted()) apps from \(sources)"
 	}
 
-	// MARK: Repositories
+	private func _appCount(_ sources: [AltSource]) -> Int? {
+		let loaded = sources.compactMap { viewModel.sources[$0] }
+		return loaded.isEmpty ? nil : loaded.reduce(0) { $0 + $1.apps.count }
+	}
+
+	@ViewBuilder
+	private func _destination(_ collection: Collection) -> some View {
+		switch collection {
+		case .favorites:
+			_apps(_collections.favoriteSources(_sources), title: .localized("Favorite Apps"), favoritesOnly: true)
+		case .group(let id):
+			if let group = _collections.group(id) { _apps(group.resolve(_sources), title: group.name) }
+		}
+	}
+
+	@ViewBuilder
+	private var _favoritesMenu: some View {
+		Button(.localized("Choose Sources"), systemImage: "line.3.horizontal.decrease") {
+			_isChoosingFavoriteSources = true
+		}
+		_homeToggle(.favorites)
+		Divider()
+		Button(.localized("Clear Favorites"), systemImage: "star.slash", role: .destructive) {
+			Confirmation.clearFavorites.ask(.localized("Clear Favorites"), button: .localized("Clear"), then: _collections.clearFavoriteApps)
+		}
+	}
+
+	@ViewBuilder
+	private func _groupMenu(_ group: SourceGroup) -> some View {
+		Button(.localized("Edit"), systemImage: "pencil") {
+			_groupEditor = GroupEditor(group: group)
+		}
+		_homeToggle(.group(group.id))
+		Divider()
+		Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
+			Confirmation.delete(group)
+		}
+	}
+
+	private func _homeToggle(_ home: SourcesHome) -> some View {
+		Toggle(isOn: Binding(
+			get: { _collections.home == home },
+			set: { _collections.home = $0 ? home : .list }
+		)) {
+			Label(.localized("Open by Default"), systemImage: "house")
+		}
+	}
+
 	private var _sortedSources: [AltSource] {
 		let sorted = _filteredSources.sorted { lhs, rhs in
 			switch _sort {
@@ -271,63 +356,84 @@ struct SourcesView: View {
 	@ViewBuilder
 	private var repositoriesSection: some View {
 		let sources = _sortedSources
-		let favorites = sources.filter(_favorites.contains)
-		let others = sources.filter { !_favorites.contains($0) }
+		let favorites = sources.filter(_collections.isFavorite)
+		let others = sources.filter { !_collections.isFavorite($0) }
 
 		if !favorites.isEmpty {
-			NullSignSectionLabel(title: .localized("Favorites"), count: favorites.count, prominent: true, systemImage: "star")
-				.nullSignListRow(top: 20, bottom: 8, horizontal: 24)
-			ForEach(favorites) { _row(for: $0) }
+			NBSection(.localized("Favorites"), secondary: "\(favorites.count)") {
+				_rows(favorites)
+			}
 		}
 
 		if !others.isEmpty {
-			NullSignSectionLabel(
-				title: _isEditMode && !_selectedSources.isEmpty
-					? "\(String.localized("Repositories")) · \(_selectedSources.count) selected"
-					: .localized("Repositories"),
-				count: others.count,
-				prominent: true,
-				systemImage: "externaldrive.connected.to.line.below"
-			)
-			.nullSignListRow(top: 20, bottom: 8, horizontal: 24)
-			ForEach(others) { _row(for: $0) }
+			let sectionTitle = _isEditMode ? .localized("%lld selected", arguments: _selectedSources.count) : "\(others.count)"
+			NBSection(
+				.localized("Repositories"),
+				secondary: sectionTitle
+			) {
+				_rows(others)
+			}
 		}
 	}
 
 	@ViewBuilder
-	private func _row(for source: AltSource) -> some View {
-		if _isEditMode {
-			editModeRow(for: source)
-				.nullSignListRow()
+	private func _rows(_ sources: [AltSource]) -> some View {
+		if !_isGrid {
+			ForEach(sources) { _row(for: $0) }
+		} else if sources.count == 1, !_fillsRow(1) {
+			_row(for: sources[0], isWide: true)
 		} else {
-			normalModeRow(for: source)
-				.nullSignListRow()
+			CollectionTileGrid {
+				ForEach(sources) { _row(for: $0) }
+			}
 		}
 	}
 
-	private func editModeRow(for source: AltSource) -> some View {
-		let isSelected = _selectedSources.contains(source)
-		return HStack(spacing: 12) {
-			Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-				.font(.roundedUI(.title2, weight: .regular))
-				.symbolRenderingMode(.palette)
-				.foregroundStyle(isSelected ? Color.white : NullSignStyle.faint, isSelected ? NullSignStyle.accent : NullSignStyle.faint)
-			SourcesCellView(source: source, isEditMode: true)
-				.overlay {
-					if isSelected {
-						RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous)
-							.strokeBorder(NullSignStyle.accent, lineWidth: 2)
+	@ViewBuilder
+	private func _row(for source: AltSource, isWide: Bool = false) -> some View {
+		if _isEditMode {
+			editModeRow(for: source, isWide: isWide)
+		} else {
+			normalModeRow(for: source, isWide: isWide)
+		}
+	}
+
+	@ViewBuilder
+	private func editModeRow(for source: AltSource, isWide: Bool) -> some View {
+		Group {
+			if _isGrid {
+				SourcesCellView(source: source, isEditMode: true, isWide: isWide)
+					.overlay(alignment: isWide ? .trailing : .topTrailing) {
+						selectionButton(for: source).padding(14)
 					}
+			} else {
+				HStack(spacing: 12) {
+					selectionButton(for: source)
+					SourcesCellView(source: source, isEditMode: true)
 				}
+			}
 		}
 		.contentShape(Rectangle())
 		.onTapGesture {
 			toggleSelection(for: source)
 		}
-		.accessibilityAddTraits(isSelected ? .isSelected : [])
 	}
 
-	private func normalModeRow(for source: AltSource) -> some View {
+	@ViewBuilder
+	private func selectionButton(for source: AltSource) -> some View {
+		Button {
+			toggleSelection(for: source)
+		} label: {
+			let isSelected = _selectedSources.contains(source)
+			Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+				.font(.title3)
+				.foregroundColor(isSelected ? NullSignStyle.accent : .secondary)
+		}
+		.buttonStyle(.plain)
+	}
+
+	@ViewBuilder
+	private func normalModeRow(for source: AltSource, isWide: Bool) -> some View {
 		let isActive = Binding(
 			get: { _activeIndividualSource == source },
 			set: { isActive in
@@ -340,98 +446,125 @@ struct SourcesView: View {
 			}
 		)
 
-		return ZStack {
-			NavigationLink(isActive: isActive) {
-				SourceAppsView(
-					object: [source],
-					viewModel: viewModel,
-					onRefresh: {
-						await self.viewModel.fetchSources(self._sources, refresh: true)
-					}
-				)
-				.nullSignPage()
-			} label: {
-				EmptyView()
-			}
-			.opacity(0)
+		NavigationLink(isActive: isActive) {
+			SourceAppsView(
+				object: [source],
+				viewModel: viewModel,
+				onRefresh: {
+					await self.viewModel.fetchSources(self._sources, refresh: true)
+				}
+			)
+		} label: {
+			SourcesCellView(source: source, isWide: isWide)
+		}
+		.buttonStyle(.plain)
+	}
 
-			SourcesCellView(source: source, isEditMode: false)
+	@ViewBuilder
+	private var emptyStateView: some View {
+		if _filteredSources.isEmpty {
+			NoRepositoriesView { _isAddingPresenting = true }
 		}
 	}
 
-	// MARK: Toolbar
 	@ToolbarContentBuilder
 	private var toolbarContent: some ToolbarContent {
 		ToolbarItem(placement: .topBarLeading) {
-			if !_sources.isEmpty {
-				Button {
-					withAnimation(_reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.85)) {
-						_isEditMode.toggle()
+			if _isEditMode {
+				HStack(spacing: 12) {
+					Button("Done") {
+						withAnimation {
+							_isEditMode = false
+							_selectedSources.removeAll()
+						}
 					}
-				} label: {
-					Text(_isEditMode ? String.localized("Done") : String.localized("Select"))
-						.font(.roundedUI(size: 15, weight: .bold))
+					Button(action: selectAllSources) {
+						Text("Select All")
+					}
+				}
+			} else {
+				if !_filteredSources.isEmpty {
+					Button("Edit") {
+						withAnimation {
+							_isEditMode = true
+						}
+					}
 				}
 			}
 		}
 
 		ToolbarItem(placement: .topBarTrailing) {
 			if _isEditMode {
-				Menu {
-					Button(areAllSourcesSelected ? String.localized("Deselect All") : String.localized("Select All"), systemImage: "checkmark.circle") {
-						selectAllSources()
-					}
-					Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
-						deleteSelectedSources()
-					}
-					.disabled(_selectedSources.isEmpty)
+				Button {
+					_groupEditor = GroupEditor(selection: Array(_selectedSources))
+					_isEditMode = false
 				} label: {
-					Label(.localized("Selection"), systemImage: "ellipsis.circle")
+					Image(systemName: "rectangle.stack.badge.plus")
+						.accessibilityLabel(String.localized("New Group"))
 				}
-			} else {
-				_sortMenu
+				.disabled(_selectedSources.isEmpty)
 			}
 		}
 
 		ToolbarItem(placement: .topBarTrailing) {
-			if !_isEditMode {
-				Button {
-					_isAddingPresenting = true
+			if _isEditMode {
+				Button(role: .destructive) {
+					deleteSelectedSources()
 				} label: {
-					Label(.localized("Add Source"), systemImage: "plus")
+					Image(systemName: "trash")
+						.accessibilityLabel(String.localized("Delete"))
 				}
-				.disabled(_addingSourceLoading)
+				.disabled(_selectedSources.isEmpty)
+			} else {
+				HStack {
+					_sortMenu
+					Button {
+						_isAddingPresenting = true
+					} label: {
+						Image(systemName: "plus")
+							.accessibilityLabel(String.localized("Add"))
+					}
+				}
 			}
 		}
 	}
 
 	private var _sortMenu: some View {
 		Menu {
-			Picker(.localized("Sort by"), selection: $_sort) {
-				ForEach(SourceSort.allCases, id: \.self) { option in
-					Label(option.title, systemImage: option.systemImage).tag(option)
+			SourcesLayoutPicker()
+				.pickerStyle(.inline)
+
+			Menu(.localized("Sort By"), systemImage: "arrow.up.arrow.down") {
+				Picker(.localized("Sort By"), selection: $_sort) {
+					ForEach(SourceSort.allCases, id: \.self) { option in
+						Label(option.title, systemImage: option.systemImage).tag(option)
+					}
 				}
+				SortOrderPicker(ascending: $_sortAscending)
 			}
 
-			SortOrderPicker(ascending: $_sortAscending)
-
 			Section {
-				Toggle(isOn: $_sourcesTabShowAllReposDirectly) {
-					Label(.localized("Show All Apps by Default"), systemImage: "square.stack")
+				SourcesHomePicker(isInMenu: true)
+					.pickerStyle(.menu)
+				Button(.localized("New Group"), systemImage: "rectangle.stack.badge.plus") {
+					_groupEditor = GroupEditor()
+				}
+				if !_collections.hiddenApps.isEmpty {
+					Button(.localized("Hidden Apps"), systemImage: "eye.slash") {
+						_isShowingHiddenApps = true
+					}
 				}
 			}
 		} label: {
-			Label(.localized("Sort"), systemImage: "line.3.horizontal.decrease")
+			Image(systemName: "line.3.horizontal.decrease")
+				.accessibilityLabel(String.localized("Options"))
 		}
 	}
 
 	// MARK: - Selection Methods
-	private var _deletableSources: [AltSource] {
-		_filteredSources
-	}
+	private var _deletableSources: [AltSource] { _filteredSources }
 
 	private func toggleSelection(for source: AltSource) {
-		NBHaptic.selection()
 		if _selectedSources.contains(source) {
 			_selectedSources.remove(source)
 		} else {
@@ -453,14 +586,33 @@ struct SourcesView: View {
 	}
 
 	private func deleteSelectedSources() {
-		withAnimation {
-			Storage.shared.trashSources(Array(_selectedSources))
-			_selectedSources.removeAll()
-			_isEditMode = false
+		Confirmation.delete(Array(_selectedSources), isBulk: true) {
+			withAnimation {
+				_selectedSources.removeAll()
+				_isEditMode = false
+			}
 		}
 	}
 
 	// MARK: - Navigation Handler
+	private func _openPendingRoute(_ route: AppRoute?) {
+		guard route == .updates else { return }
+		let hasOpenPage = _activeIndividualSource != nil || _collection != nil || _isShowingHiddenApps
+		_activeIndividualSource = nil
+		_collection = nil
+		_isShowingHiddenApps = false
+		// Pushing during the pop leaves an empty page behind
+		DispatchQueue.main.asyncAfter(deadline: .now() + (hasOpenPage ? 0.6 : 0.1)) {
+			_openAllRepositories()
+		}
+	}
+
+	private func _openAllRepositories() {
+		guard _collections.home != .all else { return }
+		// A push during the tab switch gets dropped
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { _shouldNavigateToAllRepos = true }
+	}
+
 	private func handlePendingNavigation(_ pendingNavigation: AppNavigationManager.PendingAppNavigation?) {
 		guard let navigation = pendingNavigation else { return }
 
@@ -474,15 +626,24 @@ struct SourcesView: View {
 
 				// Let the source close before opening All Repositories.
 				DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-					self._shouldNavigateToAllRepos = true
+					_openAllRepositories()
 				}
 				return
 			}
 		}
 
-		if !_shouldNavigateToAllRepos {
-			_shouldNavigateToAllRepos = true
+		if !_homeShows(navigation) { _openAllRepositories() }
+	}
+
+	/// The default view opens apps of its own sources itself
+	private func _homeShows(_ navigation: AppNavigationManager.PendingAppNavigation) -> Bool {
+		let sources: [AltSource] = switch _collections.home {
+		case .list: []
+		case .all: _nonExcludedSources
+		case .favorites: _collections.favoriteSources(_sources)
+		case .group(let id): _collections.group(id)?.resolve(_sources) ?? []
 		}
+		return sources.contains { navigation.sourceIdentifier == nil || $0.identifier == navigation.sourceIdentifier }
 	}
 
 	private func appExistsInRepository(appId: String, repository: ASRepository) -> Bool {
@@ -495,18 +656,33 @@ struct SourcesView: View {
 	}
 }
 
-/// No sources yet, in NullSign's empty-state style.
 struct NoRepositoriesView: View {
 	let onAdd: () -> Void
 
 	var body: some View {
-		SourceEmptyState(
-			icon: "square.grid.2x2",
-			title: .localized("No Repositories"),
-			message: "Add an AltStore-compatible source to browse its apps and import them into NullSign.",
-			actionTitle: .localized("Add Source"),
-			action: onAdd
-		)
+		NBContentUnavailable(
+			.localized("No Repositories"),
+			systemImage: TabEnum.sources.icon,
+			description: .localized("Get started by adding your first repository.")
+		) {
+			Button(action: onAdd) {
+				NBButton(.localized("Add Source"), style: .text)
+			}
+		}
+	}
+}
+
+// MARK: - Routes
+extension SourcesView {
+	private enum Collection {
+		case favorites
+		case group(UUID)
+	}
+
+	struct GroupEditor: Identifiable {
+		let id = UUID()
+		var group: SourceGroup?
+		var selection: [AltSource] = []
 	}
 }
 
@@ -530,5 +706,19 @@ extension SourcesView {
 			case .added: "calendar"
 			}
 		}
+	}
+}
+
+private struct SymbolTile: View {
+	let systemImage: String
+	let size: CGFloat
+
+	var body: some View {
+		Image(systemName: systemImage)
+			.symbolVariant(.fill)
+			.font(.system(size: size * 0.44, weight: .medium))
+			.foregroundStyle(.white)
+			.frame(width: size, height: size)
+			.background(NullSignStyle.accent.gradient, in: RoundedRectangle(cornerRadius: Image.appIconCornerRadius(size), style: .continuous))
 	}
 }

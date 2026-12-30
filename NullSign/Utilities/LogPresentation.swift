@@ -86,19 +86,43 @@ enum LogParser {
 			return LogEntry(date: date, category: category, message: c.text, kind: c.kind)
 		}
 	}
+
+	static func filter(_ entries: [LogEntry], matching query: String) -> [LogEntry] {
+		let query = query.trimmingCharacters(in: .whitespaces)
+		guard !query.isEmpty else { return entries }
+
+		var result: [LogEntry] = []
+		var group: [LogEntry] = []
+		func flush() {
+			if group.contains(where: { $0.message.localizedCaseInsensitiveContains(query) || $0.category?.localizedCaseInsensitiveContains(query) == true }) {
+				result += group
+			}
+			group.removeAll(keepingCapacity: true)
+		}
+		for entry in entries {
+			if entry.kind != .detail { flush() }
+			group.append(entry)
+		}
+		flush()
+		return result
+	}
 }
 
 enum LogFormat {
-	private static let _stamp: DateFormatter = {
+	private static let _fullStamp = _formatter("yyyy-MM-dd HH:mm:ss")
+	private static let _fileStamp = _formatter("yyyy-MM-dd HH.mm.ss")
+
+	private static func _formatter(_ format: String) -> DateFormatter {
 		let f = DateFormatter()
 		f.locale = Locale(identifier: "en_US_POSIX")
-		f.dateFormat = "HH:mm:ss"
+		f.dateFormat = format
 		return f
-	}()
-
-	static func string(_ date: Date) -> String {
-		_stamp.string(from: date)
 	}
+
+	static func string(_ date: Date) -> String { date.formatted(date: .omitted, time: .standard) }
+	/// For exported files, the same everywhere
+	static func fullStamp(_ date: Date) -> String { _fullStamp.string(from: date) }
+	static func fileStamp(_ date: Date) -> String { _fileStamp.string(from: date) }
 
 	static func color(forCategory category: String) -> UIColor {
 		switch category.lowercased() {

@@ -18,6 +18,7 @@ struct TweakDetailView: View {
 	@State private var _isPickingFromLibrary = false
 	@State private var _newBundleId = ""
 	@State private var _expandedComponents: Set<UUID> = []
+	@AppStorage(MenuAction.changedKey) private var _changedActions = ""
 
 
 	// MARK: Body
@@ -90,6 +91,11 @@ struct TweakDetailView: View {
 		guard let url = _exportable(version) else { return }
 		DocumentPicker.export([url])
 	}
+
+	private func _scan(_ version: TweakVersion) {
+		guard let tweak = manager.tweak(tweakId) else { return }
+		Presentation.afterDismiss { EscapeScanPresenter.scan(tweak, version: version) }
+	}
 }
 
 // MARK: - Sections
@@ -149,7 +155,7 @@ extension TweakDetailView {
 
 				VStack(alignment: .leading, spacing: 2) {
 					Text(version.label)
-						.foregroundStyle(.primary)
+						.foregroundStyle(Color.primary)
 					Text(verbatim: "\(version.displaySummary) · \(_size(version.fileSize))")
 						.font(.caption)
 						.foregroundStyle(Color.primary.opacity(0.6))
@@ -183,6 +189,13 @@ extension TweakDetailView {
 				_exportToFiles(version)
 			} label: {
 				Label(.localized("Save to Files"), systemImage: "folder")
+			}
+			if MenuAction.scanTweak.isShown(in: _changedActions) {
+				Button {
+					_scan(version)
+				} label: {
+					Label(MenuAction.scanTweak.title, systemImage: MenuAction.scanTweak.systemImage)
+				}
 			}
 		}
 	}
@@ -221,8 +234,7 @@ extension TweakDetailView {
 				}
 				if component.config != nil {
 					TweakConfigFields(
-						config: _componentConfig(tweak: tweak, version: version, component: component),
-						availableExtensions: nil
+						config: _componentConfig(tweak: tweak, version: version, component: component)
 					)
 				}
 			}
@@ -287,7 +299,7 @@ extension TweakDetailView {
 		)
 	}
 
-	// On = override the tweak defaults with a config copy; off = inherit.
+	// On copies the tweak's defaults, off inherits them
 	private func _componentOverride(tweak: ManagedTweak, version: TweakVersion, component: TweakComponent) -> Binding<Bool> {
 		Binding(
 			get: { component.config != nil },
@@ -362,8 +374,7 @@ extension TweakDetailView {
 				config: Binding(
 					get: { tweak.config },
 					set: { v in manager.mutate(tweakId) { $0.config = v } }
-				),
-				availableExtensions: nil
+				)
 			)
 		} footer: {
 			Text(.localized("Used by every file above that doesn't have its own custom settings. Pick the injection path, folder, and which app extensions to inject into."))

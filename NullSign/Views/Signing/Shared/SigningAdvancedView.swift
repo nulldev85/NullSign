@@ -18,8 +18,7 @@ struct SigningAdvancedView: View {
 	@State private var _isModifyExpanded = false
 
 	private var _activeInjectionCount: Int {
-		options.injectionFiles.count
-		+ (options.tweakInjections?.filter { $0.enabled }.count ?? 0)
+		options.tweakInjections?.filter(\.enabled).count ?? 0
 	}
 
 	/// Entries in the selected entitlements file that don't cleanly match the selected certificate's profile.
@@ -106,6 +105,12 @@ struct SigningAdvancedView: View {
 					.navigationTitle(.localized("Properties"))
 				} label: {
 					Label(.localized("Properties"), systemImage: "slider.horizontal.3")
+				}
+
+				NavigationLink {
+					EscapeScanPresenter.view(for: app, options: options, isPushed: true)
+				} label: {
+					Label(.localized("Scan for Escapes"), systemImage: "checkmark.shield")
 				}
 			}
 		}

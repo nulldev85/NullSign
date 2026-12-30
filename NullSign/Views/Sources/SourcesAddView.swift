@@ -21,6 +21,8 @@ struct SourcesAddView: View {
 	@State private var _isImporting = false
 	@State private var _isSaving = false
 	@State private var _sourceURL = ""
+	@State private var _userAgent: String?
+	@ObservedObject private var _gitHubTokens = GitHubTokens.shared
 
 	/// NullSign features only its own source, Null's Apps, so it can be added
 	/// back after being removed.
@@ -70,13 +72,13 @@ extension SourcesAddView {
 			SourceSectionLabel(title: .localized("Repository URL"))
 
 			VStack(alignment: .leading, spacing: 12) {
-				Text(.localized("Paste an AltStore-compatible source URL. NullSign checks it before adding anything."))
+				Text(.localized("Paste an AltStore source URL, or a GitHub repository with IPAs in its releases. NullSign checks it before adding anything."))
 					.font(.roundedUI(.subheadline))
 					.foregroundStyle(NullSignStyle.muted)
 					.fixedSize(horizontal: false, vertical: true)
 
 				HStack(spacing: 8) {
-					TextField(.localized("https://example.com/apps.json"), text: $_sourceURL)
+					TextField(.localized("AltStore or GitHub URL"), text: $_sourceURL)
 						.keyboardType(.URL)
 						.textInputAutocapitalization(.never)
 						.autocorrectionDisabled()
@@ -107,6 +109,8 @@ extension SourcesAddView {
 				.buttonStyle(NullSignPrimaryButtonStyle(height: 46))
 				.disabled(_trimmedURL.isEmpty || _isBusy)
 
+				_options
+
 				Link(destination: URL(string: "https://faq.altstore.io/developers/make-a-source")!) {
 					Text(.localized("How to make a source"))
 						.font(.roundedUI(.footnote, weight: .semibold))
@@ -116,6 +120,53 @@ extension SourcesAddView {
 			.padding(16)
 			.nullSignSurface(fill: NullSignStyle.groupedSurface)
 		}
+	}
+
+	/// GitHub choices for a GitHub URL, and a User-Agent for any source.
+	@ViewBuilder
+	private var _options: some View {
+		VStack(alignment: .leading, spacing: 10) {
+			if let gitHub = GitHubSource(text: _sourceURL) {
+				Toggle(.localized("Pre-releases"), isOn: _binding(\.prereleases, of: gitHub))
+				Toggle(.localized("Nightly Builds"), isOn: _binding(\.nightlies, of: gitHub))
+					.disabled(_gitHubTokens.all.isEmpty)
+				if _gitHubTokens.all.count > 1 {
+					GitHubTokenPicker(source: gitHub.id) { Text(.localized("GitHub Token")) }
+				} else {
+					NavigationLink {
+						GitHubTokensView().nullSignPage()
+					} label: {
+						LabeledContent(.localized("GitHub Token"), value: _gitHubTokens.all.first?.name ?? .localized("None"))
+					}
+				}
+				Text(.localized("Nightly builds come from GitHub Actions. They and private repositories need a token."))
+					.font(.roundedUI(.footnote))
+					.foregroundStyle(NullSignStyle.muted)
+			}
+			NavigationLink {
+				Form {
+					UserAgentOverrideSections(value: $_userAgent)
+				}
+				.navigationTitle(.localized("User-Agent"))
+				.nullSignPage()
+			} label: {
+				LabeledContent(String.localized("User-Agent"), value: _userAgent == nil ? String.localized("Default") : .localized("Custom"))
+			}
+		}
+		.font(.roundedUI(.subheadline))
+		.tint(NullSignStyle.accent)
+		.animation(.default, value: GitHubSource(text: _sourceURL) != nil)
+	}
+
+	private func _binding(_ option: WritableKeyPath<GitHubSource, Bool>, of gitHub: GitHubSource) -> Binding<Bool> {
+		Binding(
+			get: { gitHub[keyPath: option] },
+			set: { isOn in
+				var gitHub = gitHub
+				gitHub[keyPath: option] = isOn
+				_sourceURL = gitHub.url.absoluteString
+			}
+		)
 	}
 
 	private var _transferSection: some View {
@@ -242,7 +293,7 @@ extension SourcesAddView {
 	private func _saveSource() {
 		guard !_trimmedURL.isEmpty, !_isBusy else { return }
 		_isSaving = true
-		FR.handleSource(_trimmedURL, showAlerts: false) { result in
+		FR.handleSource(_trimmedURL, showAlerts: false, userAgent: _userAgent) { result in
 			_isSaving = false
 			switch result {
 			case .success(let sourceName):

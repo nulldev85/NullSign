@@ -90,8 +90,6 @@ struct Options: Codable, Equatable {
 	var identifiers: [String: String]
 	/// App name list which matches and replaces
 	var displayNames: [String: String]
-	/// Array of files (`.dylib`, `.deb` ) to extract and inject
-	var injectionFiles: [URL]
 	/// Mach-o load paths to remove (i.e. `@executable_path/demo1.dylib`)
 	var disInjectionFiles: [String]
 	/// App files to remove from (i.e. `Frameworks/CydiaSubstrate.framework`)
@@ -110,21 +108,26 @@ struct Options: Codable, Equatable {
 	var removeURLScheme: Bool
 	/// If app should not include a `embedded.mobileprovision` (useful for JB detection)
 	var removeProvisioning: Bool
+	var removeExtensions: Bool
 	/// Forcefully rename string files for App name
 	var changeLanguageFilesForCustomDisplayName: Bool
 	/// If tweaks should be injected into all app extensions (PlugIns and Extensions)
 	var injectIntoExtensions: Bool
+	/// Swap a same-named dylib from an earlier sign instead of numbering a copy
+	var replaceExistingTweaks: Bool
 	/// Gives each signed app a keychain group derived from its bundle id so apps can't read each other's entries
 	var keychainIsolation: Bool
 	/// Keeps the app's own keychain groups and fills the profile's wildcards with the bundle identifier
 	var mergeEntitlements: Bool
 	/// Injects the bundled fix that makes the document picker import files into the app's own container
 	var fixFilePicker: Bool
-	/// Injects the bundled guard against the bad_query and worse_query sandbox escapes, leaving App Groups usable
+	/// Injects the guard against bad_query, worse_query and hotd0g, App Groups keep working
 	var blockSandboxEscape: Bool
 	/// Signs without App Group entitlements, which the worse_query sandbox escape can't work without
 	var removeAppGroups: Bool
-	/// Resolved managed-tweak injections for this sign; per-sign working copy only. Optional so old saved options decode.
+	/// Scan binaries for escape code before signing
+	var escapeScan: Bool
+	/// Resolved tweak injections for this sign; per-sign working copy only. Optional so old saved options decode.
 	var tweakInjections: [TweakInjectionSpec]? = nil
 	/// Raw Info.plist overrides for this sign, kept as an XML plist blob so any value type survives.
 	var infoPlistOverrides: Data? = nil
@@ -166,7 +169,6 @@ struct Options: Codable, Equatable {
 		dynamicProtection: false,
 		identifiers: [:],
 		displayNames: [:],
-		injectionFiles: [],
 		disInjectionFiles: [],
 		removeFiles: [],
 		fileSharing: false,
@@ -176,13 +178,16 @@ struct Options: Codable, Equatable {
 		ipadFullscreen: false,
 		removeURLScheme: false,
 		removeProvisioning: false,
+		removeExtensions: false,
 		changeLanguageFilesForCustomDisplayName: false,
 		injectIntoExtensions: false,
+		replaceExistingTweaks: false,
 		keychainIsolation: false,
 		mergeEntitlements: false,
 		fixFilePicker: false,
 		blockSandboxEscape: false,
 		removeAppGroups: false,
+		escapeScan: false,
 
 		// MARK: Experiments
 		
@@ -304,7 +309,6 @@ extension Options {
 		dynamicProtection = try c.decodeIfPresent(Bool.self, forKey: .dynamicProtection) ?? d.dynamicProtection
 		identifiers = try c.decodeIfPresent([String: String].self, forKey: .identifiers) ?? d.identifiers
 		displayNames = try c.decodeIfPresent([String: String].self, forKey: .displayNames) ?? d.displayNames
-		injectionFiles = try c.decodeIfPresent([URL].self, forKey: .injectionFiles) ?? d.injectionFiles
 		disInjectionFiles = try c.decodeIfPresent([String].self, forKey: .disInjectionFiles) ?? d.disInjectionFiles
 		removeFiles = try c.decodeIfPresent([String].self, forKey: .removeFiles) ?? d.removeFiles
 		fileSharing = try c.decodeIfPresent(Bool.self, forKey: .fileSharing) ?? d.fileSharing
@@ -314,13 +318,16 @@ extension Options {
 		ipadFullscreen = try c.decodeIfPresent(Bool.self, forKey: .ipadFullscreen) ?? d.ipadFullscreen
 		removeURLScheme = try c.decodeIfPresent(Bool.self, forKey: .removeURLScheme) ?? d.removeURLScheme
 		removeProvisioning = try c.decodeIfPresent(Bool.self, forKey: .removeProvisioning) ?? d.removeProvisioning
+		removeExtensions = try c.decodeIfPresent(Bool.self, forKey: .removeExtensions) ?? d.removeExtensions
 		changeLanguageFilesForCustomDisplayName = try c.decodeIfPresent(Bool.self, forKey: .changeLanguageFilesForCustomDisplayName) ?? d.changeLanguageFilesForCustomDisplayName
 		injectIntoExtensions = try c.decodeIfPresent(Bool.self, forKey: .injectIntoExtensions) ?? d.injectIntoExtensions
+		replaceExistingTweaks = try c.decodeIfPresent(Bool.self, forKey: .replaceExistingTweaks) ?? d.replaceExistingTweaks
 		keychainIsolation = try c.decodeIfPresent(Bool.self, forKey: .keychainIsolation) ?? d.keychainIsolation
 		mergeEntitlements = try c.decodeIfPresent(Bool.self, forKey: .mergeEntitlements) ?? d.mergeEntitlements
 		fixFilePicker = try c.decodeIfPresent(Bool.self, forKey: .fixFilePicker) ?? d.fixFilePicker
 		blockSandboxEscape = try c.decodeIfPresent(Bool.self, forKey: .blockSandboxEscape) ?? d.blockSandboxEscape
 		removeAppGroups = try c.decodeIfPresent(Bool.self, forKey: .removeAppGroups) ?? d.removeAppGroups
+		escapeScan = try c.decodeIfPresent(Bool.self, forKey: .escapeScan) ?? d.escapeScan
 		// try? so a stale per-sign blob drops instead of resetting the whole struct.
 		tweakInjections = try? c.decode([TweakInjectionSpec].self, forKey: .tweakInjections)
 		infoPlistOverrides = try? c.decode(Data.self, forKey: .infoPlistOverrides)

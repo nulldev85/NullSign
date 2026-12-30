@@ -9,31 +9,29 @@ import CoreData
 
 // MARK: - Targeting picker
 
-// `availableExtensions` is nil at library level, which defers the choice to sign time.
 struct TweakTargetingPicker: View {
-	@Binding var targeting: ExtensionTargeting
-	let availableExtensions: [String]?
+	@Binding var config: TweakInjectConfig
 
-	private enum Mode: Int, CaseIterable { case mainOnly, all, selected }
+	private enum Mode { case mainOnly, all, selected }
 
-	private var mode: Mode {
-		switch targeting {
-		case .mainOnly: return .mainOnly
-		case .all: return .all
-		case .selected: return .selected
+	private var _mode: Binding<Mode> {
+		Binding {
+			switch config.targeting {
+			case .mainOnly: .mainOnly
+			case .all: .all
+			case .selected: .selected
+			}
+		} set: { mode in
+			switch mode {
+			case .mainOnly: config.targeting = .mainOnly
+			case .all: config.targeting = .all
+			case .selected: config.targeting = .selected([])
+			}
 		}
 	}
 
-	private var selectedNames: [String] {
-		if case .selected(let names) = targeting { return names }
-		return []
-	}
-
 	var body: some View {
-		Picker(selection: Binding(
-			get: { mode },
-			set: { _setMode($0) }
-		)) {
+		Picker(selection: _mode) {
 			Text(.localized("Main Only")).tag(Mode.mainOnly)
 			Text(.localized("All Extensions")).tag(Mode.all)
 			Text(.localized("Selected")).tag(Mode.selected)
@@ -42,47 +40,16 @@ struct TweakTargetingPicker: View {
 		}
 		.pickerStyle(.menu)
 
-		if mode == .selected {
-			if let available = availableExtensions {
-				if available.isEmpty {
-					Text(verbatim: .localized("This app has no extensions."))
-						.font(.footnote)
-						.foregroundColor(.disabled())
-				} else {
-					ForEach(available, id: \.self) { name in
-						_extensionToggle(name)
-					}
-				}
-			} else {
-				Text(verbatim: .localized("You'll choose the extensions when signing an app."))
-					.font(.footnote)
-					.foregroundColor(.disabled())
+		if config.targeting != .mainOnly {
+			Toggle(isOn: Binding(get: { !config.skipsMainApp }, set: { config.skipsMainApp = !$0 })) {
+				Label(.localized("Main App"), systemImage: "app")
 			}
 		}
-	}
 
-	@ViewBuilder
-	private func _extensionToggle(_ name: String) -> some View {
-		let isOn = selectedNames.contains(name)
-		Button {
-			var set = selectedNames
-			if isOn { set.removeAll { $0 == name } } else { set.append(name) }
-			targeting = .selected(set)
-		} label: {
-			HStack {
-				Image(systemName: isOn ? "checkmark.square.fill" : "square")
-					.foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-				Text(name).foregroundStyle(.primary)
-				Spacer()
-			}
-		}
-	}
-
-	private func _setMode(_ newMode: Mode) {
-		switch newMode {
-		case .mainOnly: targeting = .mainOnly
-		case .all: targeting = .all
-		case .selected: targeting = .selected(selectedNames)
+		if _mode.wrappedValue == .selected {
+			Text(verbatim: .localized("You'll choose the extensions when signing an app."))
+				.font(.footnote)
+				.foregroundColor(.disabled())
 		}
 	}
 }
@@ -91,10 +58,24 @@ struct TweakTargetingPicker: View {
 
 struct TweakConfigFields: View {
 	@Binding var config: TweakInjectConfig
-	let availableExtensions: [String]?
-	var showTargeting: Bool = true
+	/// nil in the library
+	var appURL: URL? = nil
 
 	var body: some View {
+		if let appURL {
+			NavigationLink {
+				TweakTargetsView(appURL: appURL, config: $config)
+			} label: {
+				LabeledContent {
+					Text(config.targetSummary)
+				} label: {
+					Label(.localized("Inject Into"), systemImage: "syringe")
+				}
+			}
+		} else {
+			TweakTargetingPicker(config: $config)
+		}
+
 		Toggle(isOn: $config.useCustom) {
 			Label(.localized("Use Custom Settings"), systemImage: "slider.horizontal.3")
 		}
@@ -119,9 +100,20 @@ struct TweakConfigFields: View {
 				values: Options.InjectFolder.allCases
 			)
 		}
+	}
+}
 
-		if showTargeting {
-			TweakTargetingPicker(targeting: $config.targeting, availableExtensions: availableExtensions)
+// MARK: - List (shared by the tab + folder views)
+
+struct TweakList<Content: View>: View {
+	@Environment(\.horizontalSizeClass) private var _sizeClass
+	@ViewBuilder let content: () -> Content
+
+	var body: some View {
+		if _sizeClass == .compact {
+			Form(content: content)
+		} else {
+			NBListAdaptable(content: content)
 		}
 	}
 }
@@ -129,6 +121,7 @@ struct TweakConfigFields: View {
 // MARK: - Library tweak row (shared by the tab + folder views)
 
 struct TweakLibraryRow: View {
+	@AppStorage(MenuAction.changedKey) private var _changedActions = ""
 	let tweak: ManagedTweak
 	var onShare: () -> Void
 	var onExport: () -> Void
@@ -140,11 +133,14 @@ struct TweakLibraryRow: View {
 			TweakDetailView(tweakId: tweak.id)
 		} label: {
 			TweakRowLabel(tweak: tweak)
+				.adaptiveCard()
 		}
+		.buttonStyle(.plain)
 		.swipeActions(edge: .trailing, allowsFullSwipe: true) {
-			Button(role: .destructive, action: onDelete) {
+			Button(role: Confirmation.deleteTweaks.swipeRole(forOne: true), action: onDelete) {
 				Label(.localized("Delete"), systemImage: "trash")
 			}
+			.tint(NullSignStyle.danger)
 			Button(action: onShare) {
 				Label(.localized("Share"), systemImage: "square.and.arrow.up")
 			}
@@ -159,6 +155,13 @@ struct TweakLibraryRow: View {
 			}
 			Button(action: onMove) {
 				Label(.localized("Move to Folder"), systemImage: "folder")
+			}
+			if MenuAction.scanTweak.isShown(in: _changedActions) {
+				Button {
+					Presentation.afterDismiss { EscapeScanPresenter.scan(tweak) }
+				} label: {
+					Label(MenuAction.scanTweak.title, systemImage: MenuAction.scanTweak.systemImage)
+				}
 			}
 			Divider()
 			Button(role: .destructive, action: onDelete) {
@@ -225,7 +228,7 @@ struct TweakFolderPickerView: View {
 					.foregroundStyle(.tint)
 					.frame(width: 26)
 				Text(title)
-					.foregroundStyle(.primary)
+					.foregroundStyle(Color.primary)
 				Spacer()
 				if folderId == currentFolderId {
 					Image(systemName: "checkmark")

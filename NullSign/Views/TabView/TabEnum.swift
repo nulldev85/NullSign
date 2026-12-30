@@ -7,12 +7,16 @@
 import SwiftUI
 import NimbleViews
 
-enum TabEnum: String, CaseIterable, Hashable, Codable {
+enum TabEnum: String, CaseIterable, Hashable, Codable, Identifiable {
 	case sources
 	case library
 	case tweaks
+	case files
+	case downloads
 	case settings
 	case certificates
+
+	var id: Self { self }
 
 	var title: String {
 		switch self {
@@ -20,6 +24,8 @@ enum TabEnum: String, CaseIterable, Hashable, Codable {
 		case .sources:     	return .localized("Apps")
 		case .library: 		return .localized("Signer")
 		case .tweaks: 		return .localized("Tweaks")
+		case .files: 		return .localized("Files")
+		case .downloads: 	return .localized("Downloads")
 		case .settings: 	return .localized("Settings")
 		case .certificates:	return .localized("Certificates")
 		}
@@ -30,10 +36,15 @@ enum TabEnum: String, CaseIterable, Hashable, Codable {
 		case .sources: 		return "square.grid.2x2"
 		case .library: 		return "signature"
 		case .tweaks: 		return "wrench.and.screwdriver"
+		case .files: 		return "folder"
+		case .downloads: 	return "arrow.down.circle"
 		case .settings: 	return "gearshape"
 		case .certificates: return "person.text.rectangle"
 		}
 	}
+
+	/// For round buttons, where a circle would sit inside another one
+	var roundIcon: String { self == .downloads ? "arrow.down" : icon }
 
 	@ViewBuilder
 	static func view(for tab: TabEnum) -> some View {
@@ -41,6 +52,8 @@ enum TabEnum: String, CaseIterable, Hashable, Codable {
 		case .sources: SourcesView()
 		case .library: LibraryView()
 		case .tweaks: TweaksView()
+		case .files: FilesView()
+		case .downloads: DownloadsView()
 		case .settings: SettingsView()
 		case .certificates: NBNavigationView(.localized("Certificates")) { CertificatesView() }
 		}
@@ -51,6 +64,8 @@ enum TabEnum: String, CaseIterable, Hashable, Codable {
 			.sources,
 			.library,
 			.tweaks,
+			.files,
+			.downloads,
 			.settings
 		]
 	}

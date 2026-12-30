@@ -27,6 +27,8 @@ struct LibraryCellView: View {
 	var onSelectMore: (() -> Void)?
 	var onRemoveFromInstalled: (() -> Void)?
 
+	@ObservedObject private var _offload = AppOffload.shared
+
 	private let _cardShape = RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous)
 
 	// MARK: Selections
@@ -117,10 +119,8 @@ struct LibraryCellView: View {
 					}
 					.tint(NullSignStyle.danger)
 				} else {
-					Button(role: .destructive) {
-						Storage.shared.trashApps([app])
-					} label: {
-						Label(.localized("Delete"), systemImage: "trash")
+					Button(.localized("Delete"), systemImage: "trash", role: Confirmation.deleteApps.swipeRole(forOne: true)) {
+						Confirmation.delete([app])
 					}
 					.tint(NullSignStyle.danger)
 				}
@@ -162,6 +162,7 @@ struct LibraryCellView: View {
 extension LibraryCellView {
 	private var _appIcon: some View {
 		FRAppIconView(app: app, size: 56)
+			.id(_offload.contains(app))
 			.overlay(alignment: .topTrailing) {
 				if update != nil {
 					Circle()
@@ -221,7 +222,17 @@ extension LibraryCellView {
 
 	@ViewBuilder
 	private var _primaryAction: some View {
-		if let update, let onUpdate {
+		if _offload.contains(app) {
+			// Offloaded: only the Library entry is left, the files come back from the source.
+			Button {
+				NBHaptic.tap()
+				_offload.download(app)
+			} label: {
+				Text(.localized("Download"))
+			}
+			.buttonStyle(NullSignSecondaryButtonStyle(height: 32))
+			.disabled(!_offload.canDownload(app))
+		} else if let update, let onUpdate {
 			Button {
 				NBHaptic.tap()
 				onUpdate(update)

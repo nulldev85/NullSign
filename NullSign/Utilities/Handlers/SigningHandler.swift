@@ -28,15 +28,20 @@ final class SigningHandler: NSObject {
 	// throw an error
 	var appIcon: UIImage?
 	var appCertificate: CertificatePair?
+	private lazy var _profiles = appCertificate.map(Storage.shared.profiles) ?? []
+	private lazy var _profile = _profiles.closest(to: _options.appIdentifier ?? _app.identifier ?? "")
 	// Original bundle id, captured before PPQ protection / any modifications.
 	private var _originalBundleIdentifier: String?
 	private var _appDescription: String?
 	private var _didAddToDatabase = false
 	private(set) var signedApp: Signed?
 	
-	init(app: AppInfoPresentable, options: Options = OptionsManager.shared.options) {
+	private let _escapeReview: EscapeScanGate.Review
+
+	init(app: AppInfoPresentable, options: Options = OptionsManager.shared.options, escapeReview: EscapeScanGate.Review = .ask) {
 		self._app = app
 		self._options = options
+		self._escapeReview = escapeReview
 		self._appDescription = app.appDescription
 		self._uniqueWorkDir = _fileManager.temporaryDirectory
 			.appendingPathComponent("FeatherSigning_\(_uuid)", isDirectory: true)
@@ -44,6 +49,7 @@ final class SigningHandler: NSObject {
 	}
 	
 	func copy() async throws {
+		try AppOffload.requireFiles(of: _app)
 		guard let appUrl = Storage.shared.getAppDirectory(for: _app) else {
 			throw SigningFileHandlerError.appNotFound
 		}
@@ -113,6 +119,12 @@ final class SigningHandler: NSObject {
 		try await _removePresetFiles(for: movedAppPath)
 		try await _removeWatchIfNeeded(for: movedAppPath)
 
+		// NullSign's own widget and Live Activity live in its extensions
+		if _options.removeExtensions, Bundle(url: movedAppPath)?.bundleIdentifier != Bundle.main.bundleIdentifier {
+			SigningLog.shared.info(.localized("Removing app extensions"))
+			try await _removeFiles(for: movedAppPath, from: ["PlugIns", "Extensions", "Watch"])
+		}
+
 		if _options.experiment_supportLiquidGlass {
 			SigningLog.shared.info(.localized("Patching for Liquid Glass"))
 			try await _locateMachosAndChangeToSDK26(for: movedAppPath)
@@ -129,12 +141,16 @@ final class SigningHandler: NSObject {
 			SigningLog.shared.info(.localized("Injecting tweaks"))
 			try await _inject(for: movedAppPath, with: _options)
 		} else {
-			if !_options.injectionFiles.isEmpty || hasTweakSpecs || _options.fixFilePicker || _options.blockSandboxEscape {
+			if hasTweakSpecs || _options.fixFilePicker || _options.blockSandboxEscape {
 				SigningLog.shared.info(.localized("Injecting tweaks"))
 				try await _inject(for: movedAppPath, with: _options)
 			}
 		}
 		
+		if _options.escapeScan {
+			try await EscapeScanGate.review(movedAppPath, appName: _options.appName ?? _app.name ?? movedAppPath.lastPathComponent, review: _escapeReview)
+		}
+
 		// iOS "26" (19) needs special treatment
 		try await _locateMachosAndFixupArm64eSlice(for: movedAppPath)
 
@@ -150,7 +166,12 @@ final class SigningHandler: NSObject {
 			try await _isolateKeychainGroups(for: movedAppPath)
 		}
 
-		let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
+		let handler = ZsignHandler(
+			appUrl: movedAppPath,
+			options: _options,
+			cert: appCertificate,
+			profile: _profile
+		)
 		try await handler.disinject()
 		
 		if
@@ -168,10 +189,6 @@ final class SigningHandler: NSObject {
 		
 		try await self.move()
 		try await self.addToDatabase()
-		
-		if let error = handler.hadError {
-			throw error
-		}
 	}
 	
 	func move() async throws {
@@ -314,13 +331,7 @@ extension SigningHandler {
 		if let file = _options.appEntitlementsFile, let dict = NSMutableDictionary(contentsOf: file) {
 			return dict
 		}
-		guard
-			let cert = appCertificate,
-			let entitlements = Storage.shared.getProvisionFileDecoded(for: cert)?.Entitlements
-		else {
-			return nil
-		}
-		return NSMutableDictionary(dictionary: entitlements.mapValues { $0.value })
+		return _profile.map { NSMutableDictionary(dictionary: $0.entitlements) }
 	}
 
 	private func _teamIdentifier(from entitlements: NSDictionary) -> String? {
@@ -379,7 +390,9 @@ extension SigningHandler {
 	private func _modifyDict(using infoDictionary: NSMutableDictionary, for image: UIImage, to app: URL) async throws {
 		let imageSizes = [
 			(width: 120, height: 120, name: "FRIcon60x60@2x.png"),
-			(width: 152, height: 152, name: "FRIcon76x76@2x~ipad.png")
+			(width: 180, height: 180, name: "FRIcon60x60@3x.png"),
+			(width: 152, height: 152, name: "FRIcon76x76@2x~ipad.png"),
+			(width: 167, height: 167, name: "FRIcon83.5x83.5@2x~ipad.png")
 		]
 		
 		for imageSize in imageSizes {
@@ -399,7 +412,7 @@ extension SigningHandler {
 		
 		let cfBundleIconsIpad: [String: Any] = [
 			"CFBundlePrimaryIcon": [
-				"CFBundleIconFiles": ["FRIcon60x60", "FRIcon76x76"],
+				"CFBundleIconFiles": ["FRIcon60x60", "FRIcon76x76", "FRIcon83.5x83.5"],
 				"CFBundleIconName": "FRIcon"
 			]
 		]

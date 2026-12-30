@@ -95,6 +95,8 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 	public var featuredApps: [App.ID]?
 	public var news: [News]?
 
+	public var hasOlderVersions: Bool
+
 	public init(from decoder: any Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 		self.id = try container.decodeIfPresent(String.self, forKey: .id)
@@ -161,6 +163,7 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 		self.featuredApps =
 			try container.decodeIfPresent([App.ID].self, forKey: .featuredApps) ?? []
 		self.news = (try? container.decodeLossyArrayIfPresent(News.self, forKey: .news))?.elements ?? []
+		self.hasOlderVersions = (try? container.decodeIfPresent(Bool.self, forKey: .hasOlderVersions)) ?? false
 	}
 
 	public enum CodingKeys: String, CodingKey {
@@ -176,7 +179,8 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 		     tintColor,
 		     apps,
 		     featuredApps,
-		     news
+		     news,
+		     hasOlderVersions
 		case iconUrl, icon, imageURL, imageUrl, image, logoURL, logoUrl, logo
 		case iconSnake = "icon_url", imageSnake = "image_url", logoSnake = "logo_url"
 	}
@@ -720,6 +724,12 @@ public struct DateParsed: Codable, Equatable, Hashable, Comparable, Sendable {
 		let dateString = try container.decode(String.self).trimmingCharacters(in: .whitespacesAndNewlines)
 		self.rawDate = .string(dateString)
 		
+		// Most repos write plain days, the formatters below only get there after six misses
+		if dateString.utf8.count == 10, let day = try? Date(dateString, strategy: .iso8601.year().month().day()) {
+			self.date = day
+			return
+		}
+
 		// ISO8601 formatters
 		for formatter in Self.isoFormatters {
 			if let date = formatter.date(from: dateString) {

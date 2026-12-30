@@ -13,7 +13,6 @@ import OSLog
 
 // MARK: - Model
 
-/// One thing a tweak links against / requires.
 struct TweakDependency: Identifiable, Equatable {
 	let id = UUID()
 	let name: String
@@ -27,30 +26,22 @@ struct TweakDependency: Identifiable, Equatable {
 	}
 }
 
-/// The result of inspecting one tweak file.
 struct TweakAnalysis: Equatable {
 	var fileType: TweakFileType
-	/// One-line plain-English description of what this is.
 	var summary: String
-	/// Where it lands inside the signed `.app`.
 	var placement: String
 	/// Raw load-command names (dylib/framework binaries).
 	var linkedLibraries: [String]
-	/// Notable dependencies worth surfacing.
 	var dependencies: [TweakDependency]
-	/// File install paths discovered inside a `.deb`.
 	var debInstallPaths: [String]
 	var needsSubstrate: Bool
 	var usesRpath: Bool
 	/// Suggested injection settings NullSign can apply (nil for non-injectable types).
 	var recommendedPath: Options.InjectPath?
 	var recommendedFolder: Options.InjectFolder?
-	/// Hard problems ("will likely crash").
 	var warnings: [String]
-	/// Soft hints ("good to know").
 	var notes: [String]
 
-	/// True when there's a recommended path/folder the user can one-tap apply.
 	var hasRecommendation: Bool { recommendedPath != nil && recommendedFolder != nil }
 }
 
@@ -59,11 +50,9 @@ struct TweakAnalysis: Equatable {
 enum TweakAnalyzer {
 	private static let _fm = FileManager.default
 
-	/// Substrate identifiers a tweak can link against.
 	private static let _substrateNeedles = ["cydiasubstrate", "libsubstrate", "/library/frameworks/cydiasubstrate"]
 
-	/// Inspects a tweak file. `appURL` (the `.app` being signed) lets us tell whether a
-	/// dependency like CydiaSubstrate is already present; pass nil for a library-level look.
+	/// With `appURL` it can tell which dependencies the app already has
 	static func analyze(fileURL: URL, type: TweakFileType, appURL: URL? = nil) async -> TweakAnalysis {
 		switch type {
 		case .dylib: 		return _analyzeMacho(at: fileURL, type: .dylib, placement: nil, appURL: appURL)
@@ -93,7 +82,7 @@ enum TweakAnalyzer {
 		// Substrate is handled via notes, not a "missing" row: NullSign auto-adds ElleKit
 		// when the app lacks Substrate, so it's never actually a crash-causing miss.
 		var deps: [TweakDependency] = []
-		// Surface any other framework it loads (Orion, etc.) — these the user may need to add.
+		// Other frameworks like Orion, the user may have to add these
 		for load in loads {
 			guard load.lowercased().contains(".framework/") else { continue }
 			let fwName = _frameworkName(fromLoad: load)
@@ -105,7 +94,7 @@ enum TweakAnalyzer {
 			))
 		}
 
-		// Recommended injection: rpath tweaks live in Frameworks; plain dylibs at the executable.
+		// Tweaks using rpath go in Frameworks, plain dylibs next to the executable
 		let recPath: Options.InjectPath = usesRpath ? .rpath : .executable_path
 		let recFolder: Options.InjectFolder = usesRpath ? .frameworks : .root
 
@@ -297,7 +286,7 @@ enum TweakAnalyzer {
 			debInstallPaths: installPaths,
 			needsSubstrate: needsSubstrate,
 			usesRpath: false,
-			// The deb pipeline picks each file's own location; defaults are fine.
+			// The deb pipeline picks each file's own location
 			recommendedPath: nil,
 			recommendedFolder: nil,
 			warnings: dylibCount + frameworkCount + bundleCount == 0
@@ -349,7 +338,7 @@ enum TweakAnalyzer {
 		return fields
 	}
 
-	/// "mobilesubstrate, firmware (>= 1.0), preferenceloader" → ["mobilesubstrate", "firmware", "preferenceloader"]
+	/// Drops versions, "firmware (>= 1.0)" becomes "firmware"
 	private static func _parseList(_ value: String?) -> [String] {
 		guard let value, !value.isEmpty else { return [] }
 		return value.split(separator: ",").map {
@@ -392,7 +381,6 @@ enum TweakAnalyzer {
 		return (paths, dylibs, frameworks, bundles, substrate)
 	}
 
-	/// Maps an NSExtensionPointIdentifier to a friendly name.
 	private static func _extensionKind(_ pointId: String) -> String {
 		switch pointId {
 		case "com.apple.Safari.web-extension", "com.apple.Safari.extension": return String.localized("Safari")

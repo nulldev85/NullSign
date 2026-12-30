@@ -37,7 +37,9 @@ extension Storage {
 		// Records first, so a kill can only leave stray files, never entries without files.
 		saveContext()
 		guard !context.hasChanges else { return }
-		directories.forEach { try? FileManager.default.removeItem(at: $0) }
+		DispatchQueue.global(qos: .utility).async {
+			directories.forEach { try? FileManager.default.removeItem(at: $0) }
+		}
 	}
 	
 	func getCertificate(from app: AppInfoPresentable) -> CertificatePair? {
@@ -52,6 +54,8 @@ extension Storage {
 		let imported = (try? context.fetch(Imported.fetchRequest())) ?? []
 		return signed.map { $0 as AppInfoPresentable } + imported.map { $0 as AppInfoPresentable }
 	}
+
+	var libraryUUIDs: Set<String> { Set(getAllApps().compactMap(\.uuid)) }
 
 	func app(withUuid uuid: String) -> AppInfoPresentable? {
 		getAllApps().first { $0.uuid == uuid }

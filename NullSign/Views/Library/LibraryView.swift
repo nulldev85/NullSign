@@ -33,6 +33,7 @@ struct LibraryView: View {
     @State private var _isDownloadingPresenting = false
     @State private var _alertDownloadString: String = "" // for _isDownloadingPresenting
     @State private var _isCertificatesPresenting = false
+    @State private var _isHistoryPresenting = false
     @State private var _isCheckingForUpdates = false
 
     // MARK: Selection State
@@ -184,6 +185,11 @@ struct LibraryView: View {
                         if !_isEditing {
                             Menu {
                                 importMenuActions
+                                Section {
+                                    Button(.localized("History"), systemImage: "clock") {
+                                        _isHistoryPresenting = true
+                                    }
+                                }
                             } label: {
                                 Label(.localized("Import"), systemImage: "plus")
                             }
@@ -199,6 +205,9 @@ struct LibraryView: View {
                 .environment(\.editMode, $_editMode)
                 .navigationDestination(isPresented: $_isCertificatesPresenting) {
                     CertificatesView()
+                }
+                .navigationDestination(isPresented: $_isHistoryPresenting) {
+                    InstallHistoryView().nullSignPage()
                 }
                 .sheet(item: $_selfUpdateNotes) { release in
                     SelfUpdateSheet(release: release)

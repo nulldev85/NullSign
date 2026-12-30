@@ -44,6 +44,11 @@ final class AppInstaller: ObservableObject {
 	private var _developerInstall: Task<Void, Error>?
 	private var _triedDeveloperInstall = false
 	private var _statusObserver: AnyCancellable?
+	private var _progressObserver: AnyCancellable?
+	private var _runTask: Task<Void, Never>?
+	/// iOS won't show the install prompt while NullSign is in the background,
+	/// so it's asked again on return instead of counting as declined.
+	private var _promptedInBackground = false
 	private var _completion: ((Result<Outcome, Error>) -> Void)?
 	private var _hasFinished = false
 	private var _declineObserver: NSObjectProtocol?
@@ -306,7 +311,7 @@ final class AppInstaller: ObservableObject {
 		if let _declineObserver { NotificationCenter.default.removeObserver(_declineObserver) }
 	}
 
-	func start(completion: @escaping (Result<Outcome, Error>) -> Void) {
+	func start(remaining: Int = 1, completion: @escaping (Result<Outcome, Error>) -> Void) {
 		guard _completion == nil, !_hasFinished else { return }
 		_completion = completion
 
@@ -318,7 +323,14 @@ final class AppInstaller: ObservableObject {
 			.receive(on: DispatchQueue.main)
 			.sink { [weak self] in self?._handle($0) }
 
-		Task { await _run() }
+		if !_isSharing {
+			JobActivity.shared.begin(.installing, app.name ?? .localized("Unknown"), remaining: remaining)
+			_progressObserver = viewModel.objectWillChange
+				.throttle(for: 1, scheduler: RunLoop.main, latest: true)
+				.sink { [viewModel] in JobActivity.shared.updateInstall(viewModel.overallProgress) }
+		}
+
+		_runTask = Task { await _run() }
 	}
 
 	func stop() {
@@ -327,8 +339,11 @@ final class AppInstaller: ObservableObject {
 		_completion = nil
 		_disarmDeclineWatch()
 		_statusObserver = nil
+		_progressObserver = nil
 		_progressTask?.cancel()
 		_progressTask = nil
+		_runTask?.cancel()
+		_runTask = nil
 		_release()
 	}
 
@@ -509,13 +524,16 @@ final class AppInstaller: ObservableObject {
 
 		FileLogger.log("opening \(link)", category: "install")
 
+		_promptedInBackground = UIApplication.shared.applicationState == .background
 		UIApplication.shared.open(url) { [weak self] opened in
 			FileLogger.log("itms-services accepted by iOS: \(opened)", category: "install")
 
-			if !opened {
-				FileLogger.error("iOS refused the scheme, falling back to the redirect page", category: "install")
-				self?.fallbackPage = self?._server?.pageEndpoint
+			guard !opened else { return }
+			guard self?._promptedInBackground == false else {
+				return FileLogger.error("iOS refused the scheme in the background, asking again on return", category: "install")
 			}
+			FileLogger.error("iOS refused the scheme, falling back to the redirect page", category: "install")
+			self?.fallbackPage = self?._server?.pageEndpoint
 		}
 	}
 
@@ -538,7 +556,8 @@ final class AppInstaller: ObservableObject {
 		_declineCheck?.cancel()
 
 		let work = DispatchWorkItem { [weak self] in
-			guard let self, self.fallbackPage == nil else { return }
+			// Coming back checks again; until then the prompt can still be answered.
+			guard let self, self.fallbackPage == nil, UIApplication.shared.applicationState == .active else { return }
 			switch self.viewModel.status {
 			case .ready, .sendingManifest: Task { await self._cancelIfIdle() }
 			default: break
@@ -560,6 +579,11 @@ final class AppInstaller: ObservableObject {
 			return
 		}
 		switch viewModel.status {
+		case .ready where _promptedInBackground, .sendingManifest where _promptedInBackground:
+			// Easy to miss while NullSign was closed, so ask once more.
+			_promptedInBackground = false
+			_scheduleDeclineCheck(after: 60)
+			_openInstall(_server?.iTunesLink)
 		case .ready, .sendingManifest: _finish(.success(.cancelled))
 		default: break
 		}
@@ -581,6 +605,7 @@ final class AppInstaller: ObservableObject {
 		_releaseAppleTV()
 		_disarmDeclineWatch()
 		_statusObserver = nil
+		_progressObserver = nil
 		fallbackPage = nil
 
 		var result = result
@@ -591,6 +616,12 @@ final class AppInstaller: ObservableObject {
 		}
 		if case .failure(let error) = result, !viewModel.isFailed {
 			viewModel.status = .broken(error)
+		}
+		if case .failure(let error) = result {
+			FileLogger.error("\(app.identifier ?? "?") failed: \(error.localizedDescription)", category: "install")
+		}
+		if case .success(.installed) = result {
+			InstallHistory.shared.record(app, .installed)
 		}
 
 		let completion = _completion

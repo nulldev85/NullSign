@@ -10,20 +10,21 @@ import Zsign
 import UIKit
 
 final class ZsignHandler {
-	var hadError: Error?
-	
 	private var _appUrl: URL
 	private var _options: Options
 	private var _certificate: CertificatePair?
+	private let _profile: ProvisioningProfile?
 	
 	init(
 		appUrl: URL,
 		options: Options = OptionsManager.shared.options,
-		cert: CertificatePair? = nil
+		cert: CertificatePair? = nil,
+		profile: ProvisioningProfile? = nil
 	) {
 		self._appUrl = appUrl
 		self._options = options
 		self._certificate = cert
+		self._profile = profile
 	}
 	
 	func disinject() async throws {
@@ -49,45 +50,29 @@ final class ZsignHandler {
 		StdoutCapture.shared.start { SigningLog.shared.info($0) }
 		defer { StdoutCapture.shared.stop() }
 
-		let _ = Zsign.sign(
+		let mainProfile = Storage.shared.getFile(.provision, from: cert)
+		let provision = _profile?.url ?? mainProfile
+		var succeeded = true
+		let isSigned = Zsign.sign(
 			appPath: _appUrl.relativePath,
-			provisionPath: Storage.shared.getFile(.provision, from: cert)?.path ?? "",
+			provisionPath: provision?.path ?? "",
 			p12Path: Storage.shared.getFile(.certificate, from: cert)?.path ?? "",
 			p12Password: cert.password ?? "",
 			entitlementsPath: _options.appEntitlementsFile?.path ?? "",
 			// Zsign's flag is inverted: true embeds the profile.
-			removeProvision: _embedsProvisioningProfile,
-			completion: { success in
-				if !success {
-					self.hadError = SigningFileHandlerError.signFailed
-				}
-			}
+			removeProvision: !_removesProvisioningProfile(provision, main: mainProfile),
+			completion: { succeeded = $0 }
 		)
+		guard isSigned, succeeded else { throw SigningFileHandlerError.signFailed }
 	}
 
-	/// The profile goes inside the app unless Remove Provisioning is on. Apple
-	/// TV apps always carry it: an Apple TV has no profile installed until an
-	/// app brings one, and without it tvOS refuses the app.
-	private var _embedsProvisioningProfile: Bool {
-		guard _options.removeProvisioning else { return true }
+	/// The profile goes inside the app unless Remove Provisioning is on, and
+	/// only the main profile can be left out, since the device already has it.
+	/// Apple TV apps always carry theirs: an Apple TV has no profile installed
+	/// until an app brings one, and without it tvOS refuses the app.
+	private func _removesProvisioningProfile(_ provision: URL?, main: URL?) -> Bool {
+		guard _options.removeProvisioning, provision?.lastPathComponent == main?.lastPathComponent else { return false }
 		let info = NSDictionary(contentsOf: _appUrl.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
-		return TVIconSelection.isTVApp(info)
-	}
-	
-	func adhocSign() async throws {
-		StdoutCapture.shared.start { SigningLog.shared.info($0) }
-		defer { StdoutCapture.shared.stop() }
-
-		let _ = Zsign.sign(
-			appPath: _appUrl.relativePath,
-			entitlementsPath: _options.appEntitlementsFile?.path ?? "",
-			adhoc: true,
-			removeProvision: !_options.removeProvisioning,
-			completion: { success in
-				if !success {
-					self.hadError = SigningFileHandlerError.signFailed
-				}
-			}
-		)
+		return !TVIconSelection.isTVApp(info)
 	}
 }

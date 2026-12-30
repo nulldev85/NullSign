@@ -2,8 +2,6 @@
 //  Array+safe.swift
 //  NullSign
 //
-//  Extracted from SourceAppsTableRepresentableView.swift for maintainability.
-//
 
 import SwiftUI
 import AltSourceKit

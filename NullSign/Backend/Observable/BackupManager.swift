@@ -40,9 +40,9 @@ struct BackupComponents: OptionSet, Hashable, Codable {
 	var icon: String {
 		switch self {
 		case .certificates: "checkmark.seal"
-		case .sources: "globe.desk"
+		case .sources: TabEnum.sources.icon
 		case .settings: "gear"
-		case .tweaks: "wrench.and.screwdriver"
+		case .tweaks: TabEnum.tweaks.icon
 		default: "questionmark"
 		}
 	}
@@ -158,7 +158,9 @@ final class BackupManager {
 		Storage.selectedCertificateKey,      // restored from the manifest only when that cert comes back
 		"feather.selectedCert",              // positions from older builds mean nothing here
 		"Feather.selfUpdateCertIndex",
+		"NullSign.gitHubTokenSources",
 		"NullSign.defaultImportFolderName",
+		"NullSign.offloadedApps",
 		"NullSign.defaultImportFolderBookmark", // security-scoped, dead on another install
 		"Feather.downloadBubblePositionX",
 		"Feather.downloadBubblePositionY",
@@ -208,6 +210,10 @@ final class BackupManager {
 				try _fm.createDirectory(at: dst, withIntermediateDirectories: true)
 				try _fm.copyItem(at: p12, to: dst.appendingPathComponent("certificate.p12"))
 				try _fm.copyItem(at: provision, to: dst.appendingPathComponent("certificate.mobileprovision"))
+				let profiles = provision.deletingLastPathComponent().appendingPathComponent("Profiles")
+				if _fm.fileExists(atPath: profiles.path) {
+					try _fm.copyItem(at: profiles, to: dst.appendingPathComponent("Profiles"))
+				}
 				certEntries.append(.init(
 					uuid: uuid,
 					nickname: cert.nickname,
@@ -294,6 +300,7 @@ final class BackupManager {
 				let packURL = work.appendingPathComponent("pack.zip")
 				try plaintext.write(to: packURL)
 				try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+				try ZipListing.requireSafe(packURL)
 				try Zip.unzipFile(packURL, destination: extractDir, overwrite: true, password: nil)
 			}.value
 

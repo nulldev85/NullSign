@@ -42,10 +42,23 @@ final class SourcesViewModel: ObservableObject {
 		Set(sources.compactMap { $0.sourceURL?.absoluteString })
 	}
 
+	@MainActor
+	func sourceID(for repository: ASRepository) -> String? {
+		// Lists with hidden or favorite apps pass on filtered copies
+		sources.first { $0.value.id == repository.id && $0.value.name == repository.name }?.key.identifier
+	}
+
+	@MainActor
+	func refreshGitHubIcons() {
+		sources = sources.mapValues(GitHubAppInfo.applyIcons)
+	}
+
 	/// Reloads after a source's User-Agent changes, skipping the cache for
 	/// the sources it affects.
 	@MainActor
 	func reload(_ changed: [AltSource]) async {
+		// A running load may still use the old settings
+		while let running = currentFetchTask { await running.value }
 		for url in changed.compactMap(\.sourceURL) {
 			SourceCache.remove(for: url)
 		}
@@ -55,9 +68,18 @@ final class SourcesViewModel: ObservableObject {
 	@MainActor
 	func refreshStale(_ sources: [AltSource]) async {
 		if currentFetchTask == nil {
+			guard !_isFresh(sources) else { return }
 			lastLoadedKey = nil
 		}
 		await fetchSources(sources)
+	}
+
+	@MainActor
+	private func _isFresh(_ sources: [AltSource]) -> Bool {
+		SourceCache.isEnabled && lastLoadedKey == key(for: sources) && sources.allSatisfy { source in
+			guard self.sources[source] != nil, let url = source.sourceURL else { return false }
+			return SourceCache.date(for: url).map { !SourceCache.isStale($0) } ?? false
+		}
 	}
 
 	/// Loads every source's repository. Concurrent calls are serialized and coalesced.
@@ -94,7 +116,7 @@ final class SourcesViewModel: ObservableObject {
 		let startedAt = Date()
 		isFinished = false
 
-		if backgroundTaskManager == nil {
+		if backgroundTaskManager == nil, UIApplication.shared.applicationState != .background {
 			backgroundTaskManager = BackgroundTaskManager(
 				taskName: "SourcesViewModel",
 				expirationTitle: "Loading repositories",
@@ -140,17 +162,19 @@ final class SourcesViewModel: ObservableObject {
 
 		if cacheEnabled {
 			// Small sources shouldn't wait on huge catalogs.
-			await withTaskGroup(of: (index: Int, date: Date, repo: ASRepository)?.self) { group in
+			await withTaskGroup(of: (index: Int, date: Date, repo: ASRepository?)?.self) { group in
 				for (index, item) in items.enumerated() {
 					let url = item.url
+					let isLoaded = working[item.source] != nil
 					group.addTask(priority: .userInitiated) {
+						if isLoaded { return SourceCache.date(for: url).map { (index, $0, nil) } }
 						guard
 							let hit = SourceCache.data(for: url),
 							let repo = try? JSONDecoder().decode(ASRepository.self, from: hit.data)
 						else {
 							return nil
 						}
-						return (index, hit.date, repo)
+						return (index, hit.date, GitHubAppInfo.applyIcons(to: repo))
 					}
 				}
 
@@ -158,8 +182,8 @@ final class SourcesViewModel: ObservableObject {
 					guard let hit else { continue }
 					let source = items[hit.index].source
 					items[hit.index].cachedAt = hit.date
-					if working[source] == nil {
-						working[source] = hit.repo
+					if let repo = hit.repo {
+						working[source] = repo
 						sources = working
 					}
 				}
@@ -192,7 +216,7 @@ final class SourcesViewModel: ObservableObject {
 			func apply(_ index: Int, _ repo: ASRepository?) {
 				let key = items[index].url.absoluteString
 				if let repo {
-					working[items[index].source] = repo
+					working[items[index].source] = GitHubAppInfo.applyIcons(to: repo)
 					refreshFailures.remove(key)
 				} else {
 					refreshFailures.insert(key)
@@ -208,7 +232,7 @@ final class SourcesViewModel: ObservableObject {
 
 				group.addTask {
 					let repo: ASRepository? = await withCheckedContinuation { continuation in
-						service.fetch(from: request.requestURL, headers: request.headers, onData: { data in
+						service.fetchSource(from: request.requestURL, headers: request.headers, onData: { data in
 							if let cacheURL = request.cacheURL { SourceCache.store(data, for: cacheURL) }
 						}) { (result: RepositoryDataHandler) in
 							switch result {

@@ -400,6 +400,10 @@ final class SelfUpdateManager: NSObject, ObservableObject {
 		options.infoPlistOverrides = nil
 		options.infoPlistRemovals = nil
 		options.experiment_replaceSubstrateWithEllekit = false
+		// NullSign's own widget and Live Activity live in its extensions, and
+		// its own build never needs scanning before it replaces itself.
+		options.removeExtensions = false
+		options.escapeScan = false
 		options.post_installAppAfterSigned = false
 		options.post_deleteAppAfterSigned = false
 		return options

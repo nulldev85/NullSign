@@ -19,11 +19,10 @@ struct AppearanceView: View {
 	@AppStorage("com.apple.SwiftUI.IgnoreSolariumLinkedOnCheck")
 	private var _ignoreSolariumLinkedOnCheck: Bool = false
 
-	@AppStorage("Feather.sourcesTabShowAllReposDirectly")
-	private var _sourcesTabShowAllReposDirectly: Bool = false
 
 	@AppStorage("Feather.sourcesShowUpdatesAsTab")
 	private var _sourcesShowUpdatesAsTab: Bool = false
+	@AppStorage(SourceTabBarView.pinsKey) private var _pinsTabs = false
 
 	@AppStorage("Feather.showSourcesUpdateBadge")
 	private var _showSourcesUpdateBadge: Bool = true
@@ -64,16 +63,30 @@ struct AppearanceView: View {
 				}
 				.labelsHidden()
 				.pickerStyle(.inline)
-				Toggle(.localized("Show All Repos by Default"), isOn: $_sourcesTabShowAllReposDirectly)
-					.settingsAnchor(.localized("Show All Repos by Default"))
 				Toggle(.localized("Show Updates as Tab"), isOn: $_sourcesShowUpdatesAsTab)
 					.settingsAnchor(.localized("Show Updates as Tab"))
+				if _sourcesShowUpdatesAsTab {
+					Toggle(.localized("Keep Updates Tab on Top"), isOn: $_pinsTabs)
+						.settingsAnchor(.localized("Keep Updates Tab on Top"))
+				}
 				Toggle(.localized("Update Count Badge"), isOn: $_showSourcesUpdateBadge)
 					.settingsAnchor(.localized("Update Count Badge"))
 			} footer: {
-				Text(.localized("When enabled, the Apps tab shows all apps directly. Toggle off to manage repositories. The update count badge shows the number of available app updates on the Signer tab."))
+				Text(.localized("What the Apps tab opens to is in Settings › Sources. The update count badge shows the number of available app updates on the Signer tab."))
 			}
 			
+			Section {
+				NavigationLink(destination: MenuActionsView()) {
+					HStack(spacing: 8) {
+						Text(.localized("Menu Items"))
+						NewTag(.appearance)
+					}
+				}
+				.settingsAnchor(.localized("Menu Items"))
+			} footer: {
+				Text(.localized("Choose which extra items show when you hold an app or tweak."))
+			}
+
 			if #available(iOS 19.0, *) {
 				NBSection(.localized("Experiments")) {
 					Toggle(.localized("Enable Liquid Glass"), isOn: $_ignoreSolariumLinkedOnCheck)

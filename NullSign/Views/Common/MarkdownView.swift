@@ -13,7 +13,7 @@ struct MarkdownView: View {
 			.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
-	// Cached: the sheet republishes often and AttributedString(markdown:) per line isn't free.
+	// Cached, the sheet republishes often and AttributedString(markdown:) isn't free
 	private static var _cache: [String: AttributedString] = [:]
 
 	static func render(_ markdown: String) -> AttributedString {
@@ -23,7 +23,11 @@ struct MarkdownView: View {
 		return result
 	}
 
-	private static func _build(_ markdown: String) -> AttributedString {
+	nonisolated static func plainText(_ markdown: String) -> String {
+		String(_build(markdown).characters)
+	}
+
+	nonisolated private static func _build(_ markdown: String) -> AttributedString {
 		let lines = markdown
 			.replacingOccurrences(of: "\r\n", with: "\n")
 			.replacingOccurrences(of: "\r", with: "\n")
@@ -47,7 +51,7 @@ struct MarkdownView: View {
 		return out
 	}
 
-	private static func _style(_ line: String) -> AttributedString {
+	nonisolated private static func _style(_ line: String) -> AttributedString {
 		if let level = _headingLevel(line) {
 			var piece = _inline(line.dropFirst(level + 1))
 			piece.font = level <= 1 ? .headline : .subheadline.bold()
@@ -59,17 +63,17 @@ struct MarkdownView: View {
 		return _inline(line)
 	}
 
-	private static func _isRule(_ line: String) -> Bool {
+	nonisolated private static func _isRule(_ line: String) -> Bool {
 		line.count >= 3 && (line.allSatisfy { $0 == "-" } || line.allSatisfy { $0 == "*" } || line.allSatisfy { $0 == "_" })
 	}
 
-	private static func _headingLevel(_ line: String) -> Int? {
+	nonisolated private static func _headingLevel(_ line: String) -> Int? {
 		guard line.hasPrefix("#") else { return nil }
 		let hashes = line.prefix { $0 == "#" }.count
 		return (hashes <= 6 && line.dropFirst(hashes).hasPrefix(" ")) ? hashes : nil
 	}
 
-	private static func _inline<S: StringProtocol>(_ string: S) -> AttributedString {
+	nonisolated private static func _inline<S: StringProtocol>(_ string: S) -> AttributedString {
 		let options = AttributedString.MarkdownParsingOptions(
 			interpretedSyntax: .inlineOnlyPreservingWhitespace,
 			failurePolicy: .returnPartiallyParsedIfPossible

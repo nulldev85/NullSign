@@ -9,6 +9,10 @@ import SwiftUI
 @main
 struct NullSignWidgetExtensionBundle: WidgetBundle {
     var body: some Widget {
+        OverviewWidget()
+        CertificateWidget()
+        UpdatesWidget()
+        DownloadsWidget()
         DownloadLiveActivity()
     }
 }

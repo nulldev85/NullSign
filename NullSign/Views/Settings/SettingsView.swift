@@ -207,6 +207,10 @@ extension SettingsView {
                 ToastSettingsView()
             }
             NullSignSettingsDivider()
+            _link(.localized("Confirmations"), systemImage: "hand.raised") {
+                ConfirmationsView()
+            }
+            NullSignSettingsDivider()
             _link(
                 .localized("Updates"),
                 systemImage: "arrow.triangle.2.circlepath",
@@ -251,6 +255,10 @@ extension SettingsView {
         ) {
             _link(.localized("Storage"), systemImage: "internaldrive") {
                 StorageView()
+            }
+            NullSignSettingsDivider()
+            _link(.localized("History"), systemImage: "clock") {
+                InstallHistoryView()
             }
             NullSignSettingsDivider()
             _link(.localized("Activity Logs"), systemImage: "list.bullet") {

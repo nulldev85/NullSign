@@ -63,8 +63,24 @@ struct SigningOptionsView: View {
 				isOn: $options.removeAppGroups,
 				temporaryValue: temporaryOptions?.removeAppGroups
 			)
+
+			_toggle(
+				.localized("Scan Before Signing"),
+				systemImage: "magnifyingglass",
+				isOn: $options.escapeScan,
+				temporaryValue: temporaryOptions?.escapeScan
+			)
+
+			if temporaryOptions == nil {
+				NavigationLink(destination: EscapeScanSettingsView()) {
+					Label(.localized("Escape Scan"), systemImage: "checkmark.shield")
+				}
+			}
 		} footer: {
-			Text(.localized("Protects against the bad_query and worse_query exploits. The guard keeps App Groups working, but an app built to get around it still can. Removing App Groups fully blocks worse_query, but breaks widgets and extensions that share data."))
+			VStack(alignment: .leading, spacing: 6) {
+				Text(.localized("Protects against the bad_query, worse_query, hotd0g and Terminus exploits. The guard keeps App Groups working but turns off Add to Siri, and an app built to get around it still can. Removing App Groups fully blocks worse_query, but breaks widgets and extensions that share data."))
+				Text(.localized("Scan Before Signing checks every binary for code these exploits use, including code built to get around the guard."))
+			}
 		}
 
 		NBSection(.localized("General")) {
@@ -115,6 +131,15 @@ struct SigningOptionsView: View {
 					isOn: $options.injectIntoExtensions,
 					temporaryValue: temporaryOptions?.injectIntoExtensions
 				)
+
+				_toggle(
+					.localized("Replace Existing Tweaks"),
+					systemImage: "arrow.triangle.2.circlepath",
+					isOn: $options.replaceExistingTweaks,
+					temporaryValue: temporaryOptions?.replaceExistingTweaks
+				)
+			} footer: {
+				Text(.localized("Replace Existing Tweaks swaps a dylib from an earlier sign for the new one with the same name, instead of adding a numbered copy. Leave it off if the app ships its own library with that name."))
 			}
 		}
 
@@ -173,13 +198,21 @@ struct SigningOptionsView: View {
 			)
 			
 			_toggle(
+				.localized("Remove Extensions"),
+				systemImage: "puzzlepiece.extension",
+				isOn: $options.removeExtensions,
+				temporaryValue: temporaryOptions?.removeExtensions,
+				newTag: "removeExtensions"
+			)
+
+			_toggle(
 				.localized("Remove Provisioning"),
 				systemImage: "doc.badge.gearshape",
 				isOn: $options.removeProvisioning,
 				temporaryValue: temporaryOptions?.removeProvisioning
 			)
 		} footer: {
-			Text(.localized("Leaves the provisioning profile out of the signed app. The app then only installs on devices that already have that profile, so keep this off unless you need it. Apple TV apps always include it."))
+			Text(.localized("Extensions are widgets, share sheets, rich notifications and Watch apps.") + "\n\n" + .localized("Leaves the provisioning profile out of the signed app. The app then only installs on devices that already have that profile, so keep this off unless you need it. Apple TV apps always include it."))
 		}
 		
 		Section {
@@ -306,14 +339,18 @@ struct SigningOptionsView: View {
 		_ title: String,
 		systemImage: String,
 		isOn: Binding<Bool>,
-		temporaryValue: Bool? = nil
+		temporaryValue: Bool? = nil,
+		newTag: String? = nil
 	) -> some View {
 		Toggle(isOn: isOn) {
 			Label {
-				if let tempValue = temporaryValue, tempValue != isOn.wrappedValue {
-					Text(title).bold()
-				} else {
-					Text(title)
+				HStack(spacing: 8) {
+					if let tempValue = temporaryValue, tempValue != isOn.wrappedValue {
+						Text(title).bold()
+					} else {
+						Text(title)
+					}
+					if let newTag { NewTag(setting: newTag) }
 				}
 			} icon: {
 				Image(systemName: systemImage)

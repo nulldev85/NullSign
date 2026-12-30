@@ -2,10 +2,6 @@
 //  FileLogger.swift
 //  NullSign
 //
-//  Lightweight append-only logger that writes to the app's Documents folder so a user can
-//  pull it over USB (Documents is exposed via UIFileSharingEnabled) or via Web Manager.
-//  Mirrors to OSLog. Used to debug signing/tweak issues that otherwise vanish on device.
-//
 
 import Foundation
 import OSLog
@@ -66,7 +62,6 @@ enum FileLogger {
 		log("ERROR: \(message)", category: category)
 	}
 
-	/// Current log contents (for an in-app share/export).
 	static func read() -> String {
 		(try? String(contentsOf: logFileURL, encoding: .utf8)) ?? ""
 	}

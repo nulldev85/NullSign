@@ -11,6 +11,7 @@ struct SourcesSettingsView: View {
 	@AppStorage(SourceCache.enabledKey) private var _cacheEnabled = true
 	@AppStorage(SourceCache.refreshKey) private var _refresh = SourceCache.Refresh.halfHour.rawValue
 
+	@ObservedObject private var _collections = SourceCollections.shared
 	@AppStorage("NullSign.sourcesShowAppCount") private var _showsAppCount = true
 	@AppStorage("NullSign.sourcesCombinedNews") private var _combinedNews = true
 	@AppStorage(AppUpdateChecker.newestKey) private var _updateToNewest = false
@@ -28,10 +29,29 @@ struct SourcesSettingsView: View {
 	var body: some View {
 		NBList(.localized("Sources")) {
 			NBSection(.localized("Display")) {
+				SourcesLayoutPicker()
+					.settingsAnchor(.localized("Layout"))
+				SourcesHomePicker()
+					.settingsAnchor(.localized("Default View"))
+				NavigationLink {
+					HiddenAppsView()
+				} label: {
+					LabeledContent {
+						Text(verbatim: "\(_collections.hiddenApps.count)")
+					} label: {
+						HStack(spacing: 8) {
+							Text(.localized("Hidden Apps"))
+							NewTag(setting: "hiddenApps")
+						}
+					}
+				}
+				.settingsAnchor(.localized("Hidden Apps"))
 				Toggle(.localized("Show App Counts"), isOn: $_showsAppCount)
 					.settingsAnchor(.localized("Show App Counts"))
 				Toggle(.localized("News in All Repositories"), isOn: $_combinedNews)
 					.settingsAnchor(.localized("News in All Repositories"))
+			} footer: {
+				Text(.localized("Default View is what the Sources tab opens to."))
 			}
 
 			NBSection(.localized("Network")) {
@@ -39,6 +59,15 @@ struct SourcesSettingsView: View {
 					UserAgentView()
 				}
 				.settingsAnchor(.localized("User-Agent"))
+				NavigationLink {
+					GitHubTokensView()
+				} label: {
+					HStack(spacing: 8) {
+						Text(.localized("GitHub Tokens"))
+						NewTag(setting: "gitHubTokens")
+					}
+				}
+				.settingsAnchor(.localized("GitHub Tokens"))
 			} footer: {
 				Text(.localized("Some sources only answer certain apps. Change what NullSign says it is, for every source or just one."))
 			}
@@ -120,7 +149,7 @@ struct SourcesSettingsView: View {
 						Text(.localized("Clear Cache"))
 						Spacer()
 						Text(_cacheSize.formattedFileSize)
-							.foregroundStyle(.secondary)
+							.foregroundColor(.secondary)
 					}
 				}
 				.disabled(_cacheSize == 0)

@@ -15,8 +15,18 @@ import ActivityKit
 extension DownloadManager: URLSessionDownloadDelegate {
 	
 	func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-		guard let download = getDownloadTask(by: downloadTask) else { return }
-		
+		guard let download = getDownloadTask(by: downloadTask) ?? adopt(downloadTask) else { return }
+
+		if let status = (downloadTask.response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
+			let reason = HTTPURLResponse.localizedString(forStatusCode: status)
+			let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorBadServerResponse, userInfo: [
+				NSLocalizedDescriptionKey: String.localized("The server answered %lld, %@", arguments: status, reason)
+			])
+			removeResumeData(for: download)
+			fail(download, error: error, status: .localized("Download failed"))
+			return
+		}
+
 		if isAppInBackground {
 			let activeDownloads = downloads.filter { $0.progress > 0 && $0.progress < 1.0 && $0.id != download.id }
 			if activeDownloads.isEmpty {
@@ -24,12 +34,13 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			}
 		}
 		
-		let customTempDir = FileManager.default.downloadStaging
+		// Its own folder, different apps can be served under the same file name
+		let customTempDir = FileManager.default.downloadStaging.appendingPathComponent(UUID().uuidString)
 		
 		do {
 			try FileManager.default.createDirectoryIfNeeded(at: customTempDir)
 
-			let suggestedFileName = downloadTask.response?.suggestedFilename ?? download.fileName
+			let suggestedFileName = downloadTask.response?.suggestedFilename ?? download.url.lastPathComponent
 			let destinationURL = customTempDir.appendingPathComponent(suggestedFileName)
 
 			try FileManager.default.removeFileIfNeeded(at: destinationURL)
@@ -49,9 +60,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 
 			try handlePackageFile(url: destinationURL, dl: download)
 		} catch {
-			// Clean up like any other failure, or the download sits in the
-			// list looking stuck.
-			_fail(download, error: error as NSError, status: .localized("Download failed"))
+			fail(download, error: error, status: .localized("Download failed"))
 		}
 	}
 	
@@ -64,7 +73,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			download.totalBytes = totalBytesExpectedToWrite
 			download.progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
 		} else if download.totalBytes > 0 {
-			// Server returned 0; fall back to the last known total.
+			// Server returned 0, use the last known total
 			download.progress = Double(totalBytesWritten) / Double(download.totalBytes)
 		}
 
@@ -99,17 +108,12 @@ extension DownloadManager: URLSessionDownloadDelegate {
 	}
 	
 	func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-		guard
-			let error = error,
-			let downloadTask = task as? URLSessionDownloadTask,
-			let download = getDownloadTask(by: downloadTask)
-		else {
-			return
-		}
+		guard let error, let downloadTask = task as? URLSessionDownloadTask else { return }
+		guard let download = getDownloadTask(by: downloadTask) else { return keepResumeData(of: downloadTask, from: error) }
 
 		let nsError = error as NSError
 
-		// Cancelled — stash resume data and bail.
+		// Cancelled, keep the resume data
 		if nsError.code == NSURLErrorCancelled {
 			if let resumeData = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
 				download.resumeData = resumeData
@@ -118,41 +122,11 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			return
 		}
 
-		// Recoverable network errors — pause for retry instead of failing.
-		if nsError.code == NSURLErrorNetworkConnectionLost ||
-		   nsError.code == NSURLErrorNotConnectedToInternet ||
-		   nsError.code == NSURLErrorTimedOut ||
-		   nsError.code == NSURLErrorDNSLookupFailed {
-			download.isPaused = true
-			download.isActive = false
+		var lostCodes = [NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorDNSLookupFailed]
+		// The server answered before, so it's the network
+		if download.bytesDownloaded > 0 { lostCodes += [NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost] }
+		if lostCodes.contains(nsError.code) { return continueLater(download, after: nsError) }
 
-			if let resumeData = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-				download.resumeData = resumeData
-				saveResumeData(for: download)
-			}
-
-			sendSystemNotification(
-				title: "Download paused",
-				body: "\(download.fileName) - will resume when you reopen the app",
-				identifier: "pause_\(download.id)"
-			)
-
-			DispatchQueue.main.async {
-				let activeDownloads = self.downloads.filter {
-					($0.progress > 0 && $0.progress < 1.0) ||
-					($0.unpackageProgress > 0 && $0.unpackageProgress < 1.0)
-				}
-
-				if self.downloadActivity != nil && !activeDownloads.isEmpty {
-					self.forceNextProgressUpdate()
-					self.updateLiveActivityWithPausedState(activeDownloads: activeDownloads)
-				}
-			}
-
-			return
-		}
-
-		// Non-resumable server/connection failures — cancel the download.
 		let cannotConnect = [
 			NSURLErrorCannotFindHost,
 			NSURLErrorCannotConnectToHost,
@@ -163,37 +137,70 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			NSURLErrorNoPermissionsToReadFile
 		].contains(nsError.code)
 
-		// Any other non-recoverable error drops the download too.
-		_fail(
-			download,
-			error: nsError,
-			status: cannotConnect ? .localized("Download failed, can't reach the server") : .localized("Download failed")
-		)
+		fail(download, error: nsError, status: cannotConnect ? .localized("Download failed, cannot connect to server") : .localized("Download failed"))
 	}
 
-	/// Tells the person, then moves the download from the list and the Live
-	/// Activity to Failed, where it can be retried.
-	private func _fail(_ download: Download, error: NSError, status: String) {
-		let inBackground = isAppInBackground
-		if inBackground {
-			sendCompletionNotification(for: download, status: "❌ \(status)")
+	private func continueLater(_ download: Download, after error: NSError) {
+		download.isPaused = true
+		download.isActive = false
+		if let resumeData = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+			download.resumeData = resumeData
+			saveResumeData(for: download)
+		}
+
+		if download.bytesDownloaded > download.bytesWhenLost {
+			download.retries = 0
+			download.bytesWhenLost = download.bytesDownloaded
+		}
+		guard download.retries < 5 else { return reportPaused(download) }
+
+		let delay = download.retries == 0 ? 0 : pow(2, Double(download.retries))
+		download.retries += 1
+		if delay > 0 { showPausedActivity() }
+		DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [task = download.task] in
+			guard download.isPaused, !download.isPausedByUser, download.task === task, self.getDownloadIndex(by: download.id) != nil else { return }
+			self.resumeDownload(download, isRetry: true)
+		}
+	}
+
+	private func reportPaused(_ download: Download) {
+		if !isAppInBackground {
+			Toast.error(.localized("Download paused"))
+		} else if DownloadAlert.problem.isOn {
+			sendSystemNotification(
+				title: .localized("Download paused"),
+				body: .localized("%@ will resume when you reopen the app", arguments: download.fileName),
+				identifier: "pause_\(download.id)"
+			)
+		}
+
+		showPausedActivity()
+	}
+
+	private func showPausedActivity() {
+		guard downloadActivity != nil else { return }
+		forceNextProgressUpdate()
+		updateLiveActivityWithPausedState(activeDownloads: downloads)
+	}
+
+	private func fail(_ download: Download, error: Error, status: String) {
+		if isAppInBackground {
+			send(.problem, for: download, status: status)
+		} else {
+			Toast.error(status)
 		}
 
 		download.isActive = false
 
 		DispatchQueue.main.async {
-			if !inBackground {
-				UINotificationFeedbackGenerator().notificationOccurred(.error)
-				Toast.error(status)
-			}
-
 			self.allActivityDownloads.removeValue(forKey: download.id)
 			self.finishedDownloadingIDs.remove(download.id)
 
 			if let index = self.getDownloadIndex(by: download.id) {
 				self.downloads.remove(at: index)
 			}
-			self.record(download, error: error)
+			self.record(download, outcome: .failed, error: error)
+			self.finishBackgroundEvents()
 
 			let remainingActiveDownloads = self.downloads.filter {
 				($0.progress > 0 && $0.progress < 1.0 && !$0.isPaused) ||
@@ -203,17 +210,17 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			if !remainingActiveDownloads.isEmpty && self.downloadActivity != nil {
 				self.forceNextProgressUpdate()
 				self.updateLiveActivity(activeDownloads: remainingActiveDownloads)
-			} else {
+			} else if !self.hasUnfinishedWork {
 				self.dismissLiveActivityImmediately()
 			}
 		}
 	}
 	
 	func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-		DispatchQueue.main.async {
-			self.backgroundCompletionHandler?()
-			self.backgroundCompletionHandler = nil
-		}
+		hasDeliveredBackgroundEvents = true
+		// The import starts one turn later, and iOS doesn't wait much longer than this
+		DispatchQueue.main.async { self.finishBackgroundEvents() }
+		DispatchQueue.main.asyncAfter(deadline: .now() + 25) { self.finishBackgroundEvents(force: true) }
 	}
 }
 
@@ -225,10 +232,11 @@ extension DownloadManager: UNUserNotificationCenterDelegate {
 	}
 	
 	func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+		// Certificate reminders and pairing codes come through here too
+		let isDownload = ["completion_", "pause_", "merged_download_progress", "DownloadManager_"].contains(where: response.notification.request.identifier.hasPrefix)
+		if isDownload { DispatchQueue.main.async { AppRoute.downloads.open() } }
 		if response.notification.request.content.userInfo[UpdateNotifier.actionKey] as? String == UpdateNotifier.openUpdatesAction {
-			DispatchQueue.main.async {
-				TabSelectionObserver.shared.selectedTab = .library
-			}
+			DispatchQueue.main.async { TabSelectionObserver.shared.selectedTab = .library }
 		}
 		completionHandler()
 	}

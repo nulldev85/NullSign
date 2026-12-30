@@ -21,11 +21,16 @@ struct FailedDownloadsHeaderView: View {
 				Spacer()
 
 				Button(.localized("Clear")) {
-					failed.forEach(downloadManager.removeRecord)
+					downloadManager.dismissRecent(failed)
 				}
 				.font(.caption.weight(.semibold))
 				.tint(NullSignStyle.accent)
 				.buttonStyle(.borderless)
+
+				Button(.localized("Show All")) { DownloadsNavigator.shared.open() }
+					.font(.caption.weight(.semibold))
+					.buttonStyle(.borderless)
+					.padding(.leading, 10)
 			}
 			.padding(.horizontal, 12)
 

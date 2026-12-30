@@ -38,14 +38,59 @@ enum ToastKind: String, CaseIterable, Codable {
 	var enabledKey: String { "NullSign.toast.show.\(rawValue)" }
 }
 
-enum ToastStyle: String, CaseIterable {
-	case glass, solid, minimal
+enum ToastColor: String, CaseIterable {
+	case system, dark, light, tint, status, custom
+
+	static let defaultCustomHex = "#0094FF"
 
 	var title: String {
 		switch self {
-		case .glass: .localized("Glass")
-		case .solid: .localized("Solid")
-		case .minimal: .localized("Minimal")
+		case .system: .localized("System")
+		case .dark: .localized("Dark")
+		case .light: .localized("Light")
+		case .tint: .localized("App Color")
+		case .status: .localized("Match Status")
+		case .custom: .localized("Custom")
+		}
+	}
+
+	func surface(for kind: ToastKind, custom: String) -> Color {
+		switch self {
+		case .system: Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? Self._dark : .white })
+		case .dark: Color(uiColor: Self._dark)
+		case .light: .white
+		case .tint: .userTintDeep
+		case .status: kind.tint.deepened
+		case .custom: Color(hex: custom)
+		}
+	}
+
+	/// The icon's own color can disappear on these
+	var invertsIcon: Bool { self == .status || self == .custom }
+
+	private static let _dark = UIColor(red: 0.173, green: 0.173, blue: 0.18, alpha: 1)
+}
+
+/// Raw values predate the size setting
+enum ToastSize: String, CaseIterable {
+	case regular = "solid"
+	case compact = "minimal"
+
+	var title: String {
+		switch self {
+		case .regular: .localized("Regular")
+		case .compact: .localized("Compact")
+		}
+	}
+}
+
+enum ToastShape: String, CaseIterable {
+	case pill, rounded
+
+	var title: String {
+		switch self {
+		case .pill: .localized("Pill")
+		case .rounded: .localized("Rounded")
 		}
 	}
 }
@@ -93,7 +138,11 @@ enum ToastStacking: String, CaseIterable {
 }
 
 enum ToastPreferences {
-	static let styleKey = "NullSign.toast.style"
+	static let sizeKey = "NullSign.toast.style"
+	static let colorKey = "NullSign.toast.color"
+	static let customColorKey = "NullSign.toast.customColor"
+	static let shapeKey = "NullSign.toast.shape"
+	static let iconKey = "NullSign.toast.icon"
 	static let positionKey = "NullSign.toast.position"
 	static let paceKey = "NullSign.toast.pace"
 	static let stackingKey = "NullSign.toast.stacking"
@@ -106,12 +155,21 @@ enum ToastPreferences {
 		_defaults.object(forKey: kind.enabledKey) as? Bool ?? true
 	}
 
-	static var style: ToastStyle { _value(styleKey) ?? .glass }
+	static var size: ToastSize { _value(sizeKey) ?? .regular }
+	static var color: ToastColor { _value(colorKey) ?? .system }
+	static var customColor: String { _defaults.string(forKey: customColorKey) ?? ToastColor.defaultCustomHex }
+	static var shape: ToastShape { _value(shapeKey) ?? .pill }
+	static var showsIcon: Bool { _defaults.object(forKey: iconKey) as? Bool ?? true }
 	static var position: ToastPosition { _value(positionKey) ?? .top }
 	static var pace: ToastPace { _value(paceKey) ?? .normal }
 	static var stacking: ToastStacking { _value(stackingKey) ?? .queue }
-	static var showsTimerBar: Bool { _defaults.bool(forKey: timerBarKey) }
+	static var showsCountdown: Bool { _defaults.bool(forKey: timerBarKey) }
 	static var hapticsEnabled: Bool { _defaults.object(forKey: hapticsKey) as? Bool ?? true }
+
+	static func reset() {
+		let keys = [sizeKey, colorKey, customColorKey, shapeKey, iconKey, positionKey, paceKey, stackingKey, timerBarKey, hapticsKey]
+		(keys + ToastKind.allCases.map(\.enabledKey)).forEach(_defaults.removeObject)
+	}
 
 	private static func _value<T: RawRepresentable>(_ key: String) -> T? where T.RawValue == String {
 		_defaults.string(forKey: key).flatMap(T.init(rawValue:))

@@ -20,24 +20,57 @@ enum FR {
 		completion: @escaping (Result<AppInfoPresentable, Error>) -> Void
 	) {
 		Task.detached {
-			let handler = AppFileHandler(file: ipa, download: download)
-			
+			let result: Result<AppInfoPresentable, Error>
 			do {
-				try await handler.copy()
-				try await handler.extract()
-				try await handler.move()
-				let app = try await handler.addToDatabase()
-				try? await handler.clean()
-				await MainActor.run {
-					completion(.success(app))
-				}
+				let app = ZipListing.wrapsApps(ipa)
+					? try await _importWrappedPackages(ipa, download: download)
+					: try await _importPackage(ipa, download: download)
+				result = .success(app)
 			} catch {
-				try? await handler.clean()
-				await MainActor.run {
-					completion(.failure(error))
-				}
+				result = .failure(error)
+			}
+			await MainActor.run { completion(result) }
+		}
+	}
+
+	private static func _importPackage(_ ipa: URL, download: Download?) async throws -> AppInfoPresentable {
+		let handler = AppFileHandler(file: ipa, download: download)
+		do {
+			try await handler.copy()
+			try await handler.extract()
+			try await handler.move()
+			let app = try await handler.addToDatabase()
+			try? await handler.clean()
+			return app
+		} catch {
+			try? await handler.clean()
+			throw error
+		}
+	}
+
+	/// Imports every app in the zip, the download follows the first one
+	private static func _importWrappedPackages(_ zip: URL, download: Download?) async throws -> AppInfoPresentable {
+		let fileManager = FileManager.default
+		let workDir = fileManager.uniqueTemporaryDirectory("FeatherZipExtract")
+		defer { try? fileManager.removeItem(at: workDir) }
+
+		try fileManager.createDirectoryIfNeeded(at: workDir)
+		try await AppArchiver.unzip(zip, to: workDir)
+
+		var packages = (fileManager.enumerator(at: workDir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+			.filter(ZipListing.isApp)
+			.sorted { $0.path < $1.path }
+		guard !packages.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+
+		let app = try await _importPackage(packages.removeFirst(), download: download)
+		for package in packages {
+			do {
+				_ = try await _importPackage(package, download: nil)
+			} catch {
+				FileLogger.error("import of \(package.lastPathComponent) failed: \(error.message)", category: "import")
 			}
 		}
+		return app
 	}
 	
 	static func signPackageFile(
@@ -45,6 +78,7 @@ enum FR {
 		using options: Options,
 		icon: UIImage?,
 		certificate: CertificatePair?,
+		escapeReview: EscapeScanGate.Review = .ask,
 		completion: @escaping (Result<Signed, Error>) -> Void
 	) {
 		// An app signed with a profile for the other platform never installs.
@@ -70,7 +104,7 @@ enum FR {
 			await MainActor.run { keepAlive.start() }
 			defer { Task { @MainActor in keepAlive.stop() } }
 
-			let handler = SigningHandler(app: app, options: options)
+			let handler = SigningHandler(app: app, options: options, escapeReview: escapeReview)
 			handler.appCertificate = certificate
 			handler.appIcon = icon
 
@@ -85,6 +119,8 @@ enum FR {
 
 				log.success(.localized("Signed successfully"))
 				await MainActor.run {
+					InstallHistory.shared.record(signed, .signed)
+					HeldApps.shared.remove(app.uuid)
 					completion(.success(signed))
 				}
 			} catch {
@@ -157,14 +193,22 @@ enum FR {
 		HeartbeatManager.shared.start(true)
 	}
 	
+	@MainActor
+	static func importAppsFromFiles() {
+		DocumentPicker.open([.ipa, .tipa, .zip], multiple: true, folder: .apps) { urls in
+			for url in urls {
+				DownloadManager.shared.startArchive(from: url, id: "FeatherManualDownload_\(UUID().uuidString)")
+			}
+		}
+	}
 	static func handleSource(
 		_ urlString: String,
 		showAlerts: Bool = true,
 		userAgent: String? = nil,
 		competion: @escaping (Result<String, Error>) -> Void
 	) {
-		guard let url = URL(string: urlString) else {
-			let error = NSError(domain: "Feather", code: 0, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])
+		guard let url = GitHubSource(text: urlString)?.url ?? URL(string: urlString) else {
+			let error = NSError(domain: "Feather", code: 0, userInfo: [NSLocalizedDescriptionKey: String.localized("Invalid URL")])
 			if showAlerts {
 				DispatchQueue.main.async {
 					Toast.error(.localized("Invalid URL"), duration: .sticky)
@@ -177,7 +221,7 @@ enum FR {
 		let userAgent = UserAgentSettings.validated(userAgent)
 		let headers = userAgent.map { ["User-Agent": $0] } ?? UserAgentSettings.headers(forSource: nil)
 
-		NBFetchService().fetch(from: url, headers: headers) { (result: Result<ASRepository, Error>) in
+		NBFetchService().fetchSource(from: url, headers: headers) { (result: Result<ASRepository, Error>) in
 			// The fetch calls back off the main thread; saving the source there
 			// touches the view context from the wrong queue.
 			DispatchQueue.main.async {
@@ -273,23 +317,27 @@ enum FR {
 
 	/// Fetches several sources at once, keeping the ones that load.
 	static func fetchRepositories(from urls: [URL]) async -> [(url: URL, data: ASRepository)] {
+		let requests: [(url: URL, request: URL, headers: [String: String])] = await MainActor.run {
+			urls.map { GitHubSource($0)?.url ?? $0 }.map { ($0, $0, UserAgentSettings.headers(forSource: nil)) }
+		}
+
 		let service = NBFetchService()
 
 		return await withTaskGroup(of: (URL, ASRepository?).self) { group in
-			for url in urls {
+			for item in requests {
 				group.addTask {
 					let repository: ASRepository? = await withCheckedContinuation { continuation in
-						service.fetch(from: url) { (result: Result<ASRepository, Error>) in
+						service.fetchSource(from: item.request, headers: item.headers) { (result: Result<ASRepository, Error>) in
 							switch result {
 							case .success(let repository):
 								continuation.resume(returning: repository)
 							case .failure(let error):
-								Logger.misc.error("Failed to fetch \(url.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+								Logger.misc.error("Failed to fetch \(item.url.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
 								continuation.resume(returning: nil)
 							}
 						}
 					}
-					return (url, repository)
+					return (item.url, repository)
 				}
 			}
 

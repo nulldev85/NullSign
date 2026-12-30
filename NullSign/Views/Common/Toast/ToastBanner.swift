@@ -7,45 +7,54 @@ import SwiftUI
 
 struct ToastBanner: View {
 	let item: ToastItem
-	var style: ToastStyle = ToastPreferences.style
-	var showsTimerBar: Bool = ToastPreferences.showsTimerBar
+	var size: ToastSize = ToastPreferences.size
+	var color: ToastColor = ToastPreferences.color
+	var customColor: String = ToastPreferences.customColor
+	var shape: ToastShape = ToastPreferences.shape
+	var showsIcon: Bool = ToastPreferences.showsIcon
+	var showsCountdown: Bool = ToastPreferences.showsCountdown
 	var position: ToastPosition = ToastPreferences.position
 	var isInteractive = true
 	var onDismiss: () -> Void = {}
 	var onAction: () -> Void = {}
 
+	@Environment(\.colorScheme) private var _colorScheme
 	@State private var _dragY: CGFloat = 0
-	@State private var _iconPop = false
-	@State private var _textIn = false
+	@State private var _isShown = false
 	@State private var _remaining: CGFloat = 1
 
 	private var _edgeSign: CGFloat { position == .top ? -1 : 1 }
 
-	private var _isMinimal: Bool { style == .minimal }
+	private var _surface: Color { color.surface(for: item.kind, custom: customColor) }
+
+	private var _scheme: ColorScheme { color == .system ? _colorScheme : _surface.isDark ? .dark : .light }
+
+	private var _isCompact: Bool { size == .compact }
+
+	private var _shape: AnyShape {
+		shape == .pill ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: _isCompact ? 10 : 14, style: .continuous))
+	}
 
 	var body: some View {
-		HStack(spacing: _isMinimal ? 8 : 11) {
-			_icon()
+		HStack(spacing: _isCompact ? 7 : 9) {
+			if showsIcon { _icon() }
 
 			Text(item.message)
-				.font(_isMinimal ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+				.font(_isCompact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
 				.foregroundStyle(.primary)
-				.lineLimit(_isMinimal ? 1 : 2)
+				.lineLimit(item.action == nil ? 2 : 1)
 				.fixedSize(horizontal: false, vertical: true)
-				.opacity(_textIn ? 1 : 0)
-				.offset(x: _textIn ? 0 : -8)
 
 			_trailing()
 		}
-		.padding(.leading, _isMinimal ? 12 : 10)
-		.padding(.trailing, item.duration == nil || item.action != nil ? 10 : 18)
-		.padding(.vertical, _isMinimal ? 7 : 9)
-		.overlay(alignment: .bottom) { _timerBar() }
-		.clipShape(Capsule(style: .continuous))
-		.background {
-			_background()
-				.shadow(color: .black.opacity(_isMinimal ? 0.12 : 0.22), radius: _isMinimal ? 8 : 16, y: _isMinimal ? 3 : 6)
-		}
+		.padding(.leading, showsIcon ? (_isCompact ? 6 : 8) : (_isCompact ? 12 : 16))
+		.padding(.trailing, _hasTrailing ? 5 : (_isCompact ? 12 : 16))
+		.padding(.vertical, _isCompact ? 5 : 6)
+		.frame(minHeight: _isCompact ? 32 : 42)
+		.background { _background() }
+		.environment(\.colorScheme, _scheme)
+		.shadow(color: .black.opacity(0.22), radius: _isCompact ? 8 : 16, y: _isCompact ? 2 : 6)
+		.frame(maxWidth: 520)
 		.padding(.horizontal, 20)
 		.contentShape(Capsule())
 		.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -70,8 +79,7 @@ struct ToastBanner: View {
 				}
 		)
 		.onAppear {
-			withAnimation(.spring(response: 0.4, dampingFraction: 0.62).delay(0.05)) { _iconPop = true }
-			withAnimation(.easeOut(duration: 0.22).delay(0.06)) { _textIn = true }
+			withAnimation(.spring(response: 0.35, dampingFraction: 0.7).delay(0.04)) { _isShown = true }
 			if !isInteractive {
 				_remaining = 0.6
 			} else if let duration = item.duration {
@@ -80,25 +88,36 @@ struct ToastBanner: View {
 		}
 	}
 
-	@ViewBuilder
+	private var _hasCountdown: Bool { showsCountdown && item.duration != nil }
+
+	private var _hasTrailing: Bool { item.action != nil || item.duration == nil }
+
+	private var _iconTint: Color { color.invertsIcon ? .primary : item.kind.tint }
+
 	private func _icon() -> some View {
-		Group {
-			if _isMinimal {
-				Image(systemName: item.systemImage)
-					.font(.system(size: 14, weight: .semibold))
-					.foregroundStyle(item.kind.tint)
-			} else {
-				Image(systemName: item.systemImage)
-					.font(.system(size: 16, weight: .semibold))
-					.foregroundStyle(.white)
-					.frame(width: 30, height: 30)
-					.background(item.kind.tint.gradient, in: Circle())
-					.shadow(color: item.kind.tint.opacity(0.45), radius: 5, y: 2)
+		let side: CGFloat = _isCompact ? 20 : 28
+		let chip = side - (_hasCountdown ? 7 : 4)
+		// The chip is the frame, so drop the symbol's own circle or triangle
+		let symbol = item.systemImage
+			.replacingOccurrences(of: ".circle.fill", with: "")
+			.replacingOccurrences(of: ".triangle.fill", with: "")
+		return Image(systemName: symbol)
+			.font(.system(size: chip * 0.52, weight: .bold))
+			.foregroundStyle(color.invertsIcon ? _surface : .white)
+			.frame(width: chip, height: chip)
+			.background(_iconTint, in: Circle())
+			.frame(width: side, height: side)
+			.overlay {
+				if _hasCountdown {
+					Circle()
+						.inset(by: 1)
+						.trim(from: 0, to: _remaining)
+						.stroke(_iconTint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+						.rotationEffect(.degrees(-90))
+				}
 			}
-		}
-		.scaleEffect(_iconPop ? 1 : 0.3)
-		.rotationEffect(.degrees(_iconPop ? 0 : -35))
-		.opacity(_iconPop ? 1 : 0)
+			.scaleEffect(_isShown ? 1 : 0.5)
+			.opacity(_isShown ? 1 : 0)
 	}
 
 	@ViewBuilder
@@ -106,57 +125,33 @@ struct ToastBanner: View {
 		if let action = item.action {
 			Button(action: onAction) {
 				Text(action.title)
-					.font(.subheadline.weight(.bold))
-					.foregroundStyle(.tint)
-					.padding(.horizontal, 12)
-					.padding(.vertical, _isMinimal ? 4 : 6)
-					.background(.quaternary, in: Capsule())
+					.font(_isCompact ? .footnote.weight(.bold) : .subheadline.weight(.bold))
+					.foregroundStyle(.primary)
+					.padding(.horizontal, _isCompact ? 10 : 12)
+					.frame(minHeight: _isCompact ? 24 : 30)
+					.background(Color.primary.opacity(_scheme == .dark ? 0.16 : 0.08), in: shape == .pill ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: _isCompact ? 7 : 9, style: .continuous)))
+					.fixedSize()
 			}
 			.buttonStyle(.plain)
-			.opacity(_textIn ? 1 : 0)
+			.padding(.leading, 2)
 		} else if item.duration == nil {
 			Button(action: onDismiss) {
 				Image(systemName: "xmark")
 					.accessibilityLabel(String.localized("Close"))
-					.font(.system(size: 11, weight: .bold))
+					.font(.system(size: 10, weight: .bold))
 					.foregroundStyle(.secondary)
-					.frame(width: 22, height: 22)
-					.background(.quaternary, in: Circle())
+					.frame(width: 24, height: 24)
+					.background(Color.primary.opacity(0.08), in: Circle())
 			}
 			.buttonStyle(.plain)
-			.opacity(_textIn ? 1 : 0)
+			.padding(.leading, 2)
 		}
 	}
 
-	@ViewBuilder
 	private func _background() -> some View {
-		switch style {
-		case .glass:
-			Capsule(style: .continuous)
-				.fill(.ultraThinMaterial)
-				.overlay(Capsule(style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
-		case .solid:
-			Capsule(style: .continuous)
-				.fill(NullSignStyle.groupedSurface)
-				.overlay(Capsule(style: .continuous).strokeBorder(item.kind.tint.opacity(0.35), lineWidth: 1))
-		case .minimal:
-			Capsule(style: .continuous)
-				.fill(.regularMaterial)
-		}
-	}
-
-	@ViewBuilder
-	private func _timerBar() -> some View {
-		if showsTimerBar, item.duration != nil {
-			GeometryReader { geo in
-				Capsule()
-					.fill(item.kind.tint.opacity(0.8))
-					.frame(width: geo.size.width * _remaining, height: 2.5)
-					.frame(maxWidth: .infinity, alignment: .leading)
-			}
-			.frame(height: 2.5)
-			.padding(.horizontal, 14)
-		}
+		_shape
+			.fill(_surface)
+			.overlay(_shape.stroke(Color.primary.opacity(0.1), lineWidth: 0.5))
 	}
 }
 
@@ -173,14 +168,11 @@ private struct ToastHostView: View {
 			if let item = manager.current {
 				ToastBanner(item: item, onDismiss: { manager.dismiss() }, onAction: { manager.performAction() })
 					.padding(position == .top ? .top : .bottom, position == .top ? 8 : 72)
-					.transition(.asymmetric(
-						insertion: .scale(scale: 0.82, anchor: anchor)
-							.combined(with: .offset(y: 34 * travel))
-							.combined(with: .opacity),
-						removal: .scale(scale: 0.92, anchor: anchor)
-							.combined(with: .offset(y: 40 * travel))
+					.transition(
+						.scale(scale: 0.9, anchor: anchor)
+							.combined(with: .offset(y: 28 * travel))
 							.combined(with: .opacity)
-					))
+					)
 					.id(item.id)
 			}
 			if position == .top { Spacer(minLength: 0) }
@@ -189,7 +181,7 @@ private struct ToastHostView: View {
 	}
 }
 
-/// Floats above sheets and covers; touches pass through except over the banner.
+/// Floats above sheets and covers, touches pass through outside the banner
 private final class ToastPassthroughWindow: UIWindow {
 	override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
 		let manager = ToastManager.shared
@@ -231,6 +223,7 @@ final class ToastWindowManager {
 		window.backgroundColor = .clear
 		window.isOpaque = false
 		window.tintColor = UIColor(Color.userTint)
+		window.overrideUserInterfaceStyle = .saved
 		window.rootViewController = host
 		window.isHidden = false
 

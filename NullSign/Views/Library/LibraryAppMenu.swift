@@ -8,6 +8,8 @@ import SwiftUI
 struct LibraryAppMenu: View {
 	@ObservedObject private var skippedUpdates = SkippedUpdatesManager.shared
 	@ObservedObject private var _updateChecker = AppUpdateChecker.shared
+	@ObservedObject private var _offload = AppOffload.shared
+	@AppStorage(MenuAction.changedKey) private var _changedActions = ""
 
 	var app: AppInfoPresentable
 	@Binding var selectedInfoAppPresenting: AnyApp?
@@ -26,7 +28,7 @@ struct LibraryAppMenu: View {
 			}
 		}
 		Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
-			Storage.shared.trashApps([app])
+			Confirmation.delete([app])
 		}
 	}
 
@@ -36,7 +38,7 @@ struct LibraryAppMenu: View {
 			Presentation.afterDismiss { selectedInfoAppPresenting = AnyApp(base: app) }
 		}
 
-		if let bundleId = app.originalIdentifier ?? app.identifier {
+		if _shows(.viewOnAppStore), let bundleId = app.originalIdentifier ?? app.identifier {
 			Button(.localized("View on App Store"), systemImage: "bag") {
 				AppStoreHelper.openAppStore(for: bundleId) { result in
 					switch result {
@@ -59,6 +61,12 @@ struct LibraryAppMenu: View {
 			}
 		}
 
+		if _shows(.scanApp), !_offload.contains(app) {
+			Button(MenuAction.scanApp.title, systemImage: MenuAction.scanApp.systemImage) {
+				Presentation.afterDismiss { EscapeScanPresenter.scan(app) }
+			}
+		}
+
 		if let update = _updateChecker.update(for: app), let onUpdate {
 			Button(String.localized("Update to %@", arguments: update.best.versionLabel), systemImage: "arrow.up.circle") {
 				Presentation.afterDismiss { onUpdate(update) }
@@ -71,7 +79,7 @@ struct LibraryAppMenu: View {
 			}
 		}
 
-		if let bundleId = app.originalIdentifier ?? app.identifier, !bundleId.isEmpty {
+		if _shows(.ignoreUpdates), let bundleId = app.originalIdentifier ?? app.identifier, !bundleId.isEmpty {
 			let isIgnored = skippedUpdates.isIgnored(bundleId)
 			Button(
 				.localized(isIgnored ? "Resume Updates" : "Ignore Updates"),
@@ -84,28 +92,47 @@ struct LibraryAppMenu: View {
 	
 	@ViewBuilder
 	private var _appActions: some View {
-		if app.isSigned {
-			if let id = app.identifier {
-				Button(.localized("Open"), systemImage: "app.badge.checkmark") {
-					UIApplication.openApp(with: id)
-				}
-			}
-			Button(.localized("Install"), systemImage: "square.and.arrow.down") {
-				InstallQueue.shared.enqueue(app)
-			}
-			Button(.localized("Re-sign"), systemImage: "signature") {
-				Presentation.afterDismiss { selectedSigningAppPresenting = AnyApp(base: app) }
-			}
-			Button(.localized("Export"), systemImage: "square.and.arrow.up") {
-				InstallQueue.shared.enqueue(app, exporting: true)
+		ControlGroup { _primaryActions }
+
+		if _offload.contains(app) {
+			if _offload.canDownload(app) {
+				Button(.localized("Download Again"), systemImage: "arrow.down.circle") { _offload.download(app) }
 			}
 		} else {
+			if app.isSigned, _shows(.exportApp) {
+				Button(.localized("Export"), systemImage: "square.and.arrow.up") {
+					InstallQueue.shared.enqueue(app, exporting: true)
+				}
+			}
+			if _shows(.offloadApp) {
+				Button(MenuAction.offloadApp.title, systemImage: MenuAction.offloadApp.systemImage) { Confirmation.offload(app) }
+			}
+		}
+	}
+
+	/// Only three fit in a row
+	@ViewBuilder
+	private var _primaryActions: some View {
+		if app.isSigned, let id = app.identifier {
+			Button(.localized("Open"), systemImage: "app.badge.checkmark") {
+				UIApplication.openApp(with: id)
+			}
+		}
+		if !_offload.contains(app) {
 			Button(.localized("Install"), systemImage: "square.and.arrow.down") {
 				InstallQueue.shared.enqueue(app)
 			}
-			Button(.localized("Sign"), systemImage: "signature") {
-				Presentation.afterDismiss { selectedSigningAppPresenting = AnyApp(base: app) }
-			}
+			_signButton
 		}
+	}
+
+	private var _signButton: some View {
+		Button(.localized(app.isSigned ? "Re-sign" : "Sign"), systemImage: "signature") {
+			Presentation.afterDismiss { selectedSigningAppPresenting = AnyApp(base: app) }
+		}
+	}
+
+	private func _shows(_ action: MenuAction) -> Bool {
+		action.isAvailable && action.isShown(in: _changedActions)
 	}
 }
