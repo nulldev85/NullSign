@@ -56,7 +56,6 @@ struct SigningView: View {
 						}
 						.scrollContentBackground(.hidden)
 						.disabled(_isSigning)
-						.overlay { _signBar }
 						Form {
 							_advanced(proxy)
 							_signBarSpace
@@ -74,7 +73,6 @@ struct SigningView: View {
 					.scrollContentBackground(.hidden)
 					.nullSignPage()
 					.disabled(_isSigning)
-					.overlay { _signBar }
 				}
 			}
 			.animation(.smooth, value: _isSigning)

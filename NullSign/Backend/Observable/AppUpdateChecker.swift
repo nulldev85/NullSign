@@ -479,7 +479,7 @@ final class AppUpdateChecker: ObservableObject {
 
 	// Tweaked builds misreport their bundle version, so the source's wins if it has a number.
 	nonisolated static func installedVersion(source: String?, bundle: String) -> String {
-		guard let source, !_components(source).isEmpty else { return bundle }
+		guard let source, source.contains(where: { $0.isASCII && $0.isNumber }) else { return bundle }
 		return source
 	}
 

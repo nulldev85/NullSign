@@ -13,7 +13,7 @@ struct SigningLogView: View {
 	// MARK: Body
 	var body: some View {
 		NBNavigationView(.localized("Signing Logs"), displayMode: .inline) {
-			LogConsoleView(entries: _log.lines, showCategory: true, style: .transparent)
+			LogConsoleView(entries: _log.lines, showCategory: true)
 				.background(NullSignStyle.canvas)
 				.overlay {
 					if _log.lines.isEmpty {

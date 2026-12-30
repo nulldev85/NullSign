@@ -333,6 +333,14 @@ final class AppInstaller: ObservableObject {
 		_runTask = Task { await _run() }
 	}
 
+	/// iOS is showing (or about to show) the install prompt.
+	var isAwaitingPrompt: Bool {
+		switch viewModel.status {
+		case .ready, .sendingManifest: true
+		default: false
+		}
+	}
+
 	func stop() {
 		_hasFinished = true
 		_releaseAppleTV()

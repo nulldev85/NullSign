@@ -393,7 +393,6 @@ final class SelfUpdateManager: NSObject, ObservableObject {
 		options.appVersion = nil
 		options.appEntitlementsFile = nil
 		options.signingOption = .default
-		options.injectionFiles = []
 		options.disInjectionFiles = []
 		options.removeFiles = []
 		options.tweakInjections = nil

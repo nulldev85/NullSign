@@ -133,6 +133,6 @@ struct LibraryAppMenu: View {
 	}
 
 	private func _shows(_ action: MenuAction) -> Bool {
-		action.isAvailable && action.isShown(in: _changedActions)
+		action.isShown(in: _changedActions)
 	}
 }
