@@ -118,6 +118,8 @@ struct TweakLibraryList: View {
 				.searchable(text: $_query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text(.localized("Search tweaks")))
 			}
 		}
+		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.nullSignPage()
 		.tabPage()
 		.toolbar { _toolbar }
 		.selectionActionBar(isActive: _isEditing, actions: _selectionActions)

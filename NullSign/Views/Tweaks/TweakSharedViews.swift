@@ -110,11 +110,15 @@ struct TweakList<Content: View>: View {
 	@ViewBuilder let content: () -> Content
 
 	var body: some View {
-		if _sizeClass == .compact {
-			Form(content: content)
-		} else {
-			NBListAdaptable(content: content)
+		Group {
+			if _sizeClass == .compact {
+				Form { content().listRowBackground(NullSignStyle.groupedSurface) }
+			} else {
+				NBListAdaptable(content: content)
+			}
 		}
+		.scrollContentBackground(.hidden)
+		.nullSignPage()
 	}
 }
 

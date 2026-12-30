@@ -31,6 +31,7 @@ struct DownloadsView: View {
 				if !_isEmpty { DownloadFilterBar(selection: $_filter, count: _count) }
 			}
 			.overlay { _empty }
+			.nullSignPage()
 			.tabPage()
 			.toolbar { _toolbar }
 			.environment(\.editMode, $_editMode)

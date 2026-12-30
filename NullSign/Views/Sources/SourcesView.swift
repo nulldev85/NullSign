@@ -154,6 +154,7 @@ struct SourcesView: View {
 		.overlay {
 			emptyStateView
 		}
+		.nullSignPage()
 		.tabPage()
 		.toolbar {
 			toolbarContent
@@ -379,7 +380,13 @@ struct SourcesView: View {
 	@ViewBuilder
 	private func _rows(_ sources: [AltSource]) -> some View {
 		if !_isGrid {
-			ForEach(sources) { _row(for: $0) }
+			// NullSign's cards carry their own surface and chevron
+			ForEach(sources) {
+				_row(for: $0)
+					.listRowBackground(Color.clear)
+					.listRowSeparator(.hidden)
+					.listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+			}
 		} else if sources.count == 1, !_fillsRow(1) {
 			_row(for: sources[0], isWide: true)
 		} else {
@@ -446,18 +453,24 @@ struct SourcesView: View {
 			}
 		)
 
-		NavigationLink(isActive: isActive) {
-			SourceAppsView(
-				object: [source],
-				viewModel: viewModel,
-				onRefresh: {
-					await self.viewModel.fetchSources(self._sources, refresh: true)
+		// The link sits behind the card so a list doesn't add a second chevron
+		SourcesCellView(source: source, isWide: isWide)
+			.contentShape(Rectangle())
+			.onTapGesture { isActive.wrappedValue = true }
+			.background {
+				NavigationLink(isActive: isActive) {
+					SourceAppsView(
+						object: [source],
+						viewModel: viewModel,
+						onRefresh: {
+							await self.viewModel.fetchSources(self._sources, refresh: true)
+						}
+					)
+				} label: {
+					EmptyView()
 				}
-			)
-		} label: {
-			SourcesCellView(source: source, isWide: isWide)
-		}
-		.buttonStyle(.plain)
+				.opacity(0)
+			}
 	}
 
 	@ViewBuilder

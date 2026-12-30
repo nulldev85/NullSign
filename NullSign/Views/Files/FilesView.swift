@@ -90,6 +90,7 @@ private extension FilesView {
 						}
 					}
 					.navigationTitle(_title)
+					.nullSignPage()
 				} else {
 					NBList(_title, type: .list) {
 						Section {
