@@ -43,6 +43,36 @@ enum AppClassifier {
 		}?.category
 	}
 
+	// MARK: Same app
+
+	/// Two listings are the same app when they share any of these. Sources
+	/// change names ("Infuse Pro", "Infuse++") and bundle IDs as they like.
+	static func identity(name: String, bundleID: String?, match: Match) -> Set<String> {
+		var keys: Set<String> = []
+		if let brand = match.brand { keys.insert("brand:" + brand) }
+		if let bundleID, !bundleID.isEmpty { keys.insert("id:" + bundleID.lowercased()) }
+		let base = baseName(name)
+		if !base.isEmpty { keys.insert("name:" + base) }
+		return keys
+	}
+
+	static func isTVBuild(_ name: String) -> Bool { name.lowercased().contains("tvos") }
+
+	/// The name without what sources tack onto it
+	static func baseName(_ name: String) -> String {
+		var base = name.replacingOccurrences(of: #"\b(tvos|ipados|ios)\b"#, with: "", options: [.regularExpression, .caseInsensitive])
+		for separator in ["(", "[", " - ", " – ", " — ", " | "] {
+			if let range = base.range(of: separator), range.lowerBound > base.startIndex { base = String(base[..<range.lowerBound]) }
+		}
+		var words = _words(in: base, keepsNumbers: true)
+		while words.count > 1, let last = words.last, _editions.contains(last) { words.removeLast() }
+		return _squash(words.joined())
+	}
+
+	private static let _editions: Set<String> = [
+		"plus", "pro", "premium", "vip", "mod", "modded", "hack", "hacked", "cracked", "unlocked", "tweaked", "tweak", "beta", "ipa", "app", "for"
+	]
+
 	// MARK: Known apps
 
 	private static func _known(name: String, bundleID: String?) -> Match? {
@@ -77,11 +107,11 @@ enum AppClassifier {
 	private static func _guess(name: String, bundleID: String?, subtitle: String?, description: String?) -> AppCategory? {
 		var scores: [AppCategory: Int] = [:]
 
-		func add(_ text: String?, weight: Int) {
+		func add(_ text: String?, weight: Int, isProse: Bool = false) {
 			guard let text else { return }
 			// A word counts once, a description that repeats itself isn't more right
 			for word in Set(_words(in: text)) {
-				guard let category = _keywords[word] else { continue }
+				guard let category = _keywords[word], !isProse || !_vague.contains(word) else { continue }
 				scores[category, default: 0] += weight
 			}
 		}
@@ -89,7 +119,7 @@ enum AppClassifier {
 		add(name, weight: 5)
 		add(bundleID, weight: 3)
 		add(subtitle, weight: 3)
-		add(description.map { String($0.prefix(200)) }, weight: 2)
+		add(description.map { String($0.prefix(200)) }, weight: 2, isProse: true)
 
 		// Ties go to the earlier tab, so the same app never moves around
 		return AppCategory.allCases
@@ -103,17 +133,18 @@ enum AppClassifier {
 	}
 
 	/// "MusicPlayer2" is music and player
-	private static func _words(in text: String) -> [String] {
+	private static func _words(in text: String, keepsNumbers: Bool = false) -> [String] {
 		var words: [String] = []
 		var word = ""
 		var wasLowercase = false
 		for character in text {
 			let startsWord = character.isUppercase && wasLowercase
-			if !character.isLetter || startsWord {
+			let isPart = character.isLetter || (keepsNumbers && character.isNumber)
+			if !isPart || startsWord {
 				if !word.isEmpty { words.append(word) }
 				word = ""
 			}
-			if character.isLetter { word += character.lowercased() }
+			if isPart { word += character.lowercased() }
 			wasLowercase = character.isLowercase
 		}
 		if !word.isEmpty { words.append(word) }
@@ -209,6 +240,13 @@ private extension AppClassifier {
 		(.learning, ["education", "learn", "reference", "book", "language", "study"]),
 		(.video, ["video", "music", "entertain", "movie", "tv", "stream", "anime", "audio", "podcast", "sport", "media", "youtube", "spotify"]),
 		(.tools, ["utilit", "tool", "product", "business", "develop", "finance", "jailbreak", "system", "browser", "vpn", "signer"])
+	]
+
+	/// Any description can have these, they only count in a name
+	static let _vague: Set<String> = [
+		"image", "images", "background", "filter", "filters", "run", "running", "steps", "cycle", "weight", "water", "habit", "balance",
+		"stories", "friends", "friend", "sound", "streams", "stream", "player", "idle", "tower", "war", "hero", "pool", "adventure",
+		"reading", "reader", "book", "study", "course", "kids", "school", "sign", "notes", "note", "theme", "themes", "storage", "remote", "clean"
 	]
 
 	static let _keywords: [String: AppCategory] = {

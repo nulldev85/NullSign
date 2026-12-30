@@ -29,7 +29,8 @@ struct AppsHomeView: View {
 				if !_model.shelves.isEmpty {
 					VStack(alignment: .leading, spacing: 28) {
 						CategoryCard(shelves: _model.shelves, selection: $_category, onOpenCategory: onOpenCategory, onOpenApp: onOpenApp)
-						if !_model.recent.isEmpty { _recent }
+						let recent = _model.recent(besides: _model.shelves.first { $0.category == _category } ?? _model.shelves.first)
+						if !recent.isEmpty { _recentList(recent) }
 					}
 					.padding(.horizontal, 16)
 				} else if _failed {
@@ -56,7 +57,7 @@ struct AppsHomeView: View {
 		.onChange(of: sources) { _model.show($0) }
 	}
 
-	private var _recent: some View {
+	private func _recentList(_ recent: [AppShelf.Entry]) -> some View {
 		VStack(alignment: .leading, spacing: 10) {
 			HStack(alignment: .firstTextBaseline) {
 				Text(.localized("Recently Updated"))
@@ -71,8 +72,8 @@ struct AppsHomeView: View {
 			.padding(.horizontal, 4)
 
 			VStack(spacing: 0) {
-				ForEach(_model.recent) { entry in
-					AppShelfRow(entry: entry, showsDivider: entry.id != _model.recent.last?.id) { onOpenApp(entry) }
+				ForEach(recent) { entry in
+					AppShelfRow(entry: entry, showsDivider: entry.id != recent.last?.id) { onOpenApp(entry) }
 				}
 			}
 			.padding(.horizontal, 16)
