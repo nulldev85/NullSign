@@ -31,7 +31,6 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
             tableView.onLayout = { [weak coordinator = context.coordinator, pinnedTitle] in coordinator?.updatePinnedTitle(pinnedTitle, in: $0) }
         }
         configureTableView(tableView, context: context)
-        context.coordinator.news = _news
         setupTableHeader(tableView, context: context)
         setupRefreshControl(tableView, context: context)
         animateTableView(tableView, context: context)
@@ -55,19 +54,9 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
 
     }
     
-    private var _news: [ASRepository.News] {
-        if sources.count == 1 { return sources[0].news ?? [] }
-        guard UserDefaults.standard.object(forKey: "NullSign.sourcesCombinedNews") as? Bool ?? true else { return [] }
-
-        var seen = Set<String>()
-        let all = sources.flatMap { $0.news ?? [] }.filter { seen.insert($0.id).inserted }
-        let newest = all.sorted { ($0.date?.date ?? .distantPast) > ($1.date?.date ?? .distantPast) }.prefix(15)
-        return newest.reversed()
-    }
-
     func setupTableHeader(_ tableView: UITableView, context: Context) {
         let coordinator = context.coordinator
-        let header = SourceListHeader(tabs: tabs, news: coordinator.news)
+        let header = SourceListHeader(tabs: tabs)
         coordinator.headerHost.rootView = header
 
         let height = header.height
@@ -116,7 +105,6 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         }
 
         let changes = detectChanges(coordinator: coordinator)
-        if changes.sourcesChanged { coordinator.news = _news }
         setupTableHeader(tableView, context: context)
 
         coordinator.sources = sources
@@ -190,8 +178,7 @@ extension SourceAppsTableRepresentableView {
         var onRefresh: (() async -> Void)?
         var refreshControl: UIRefreshControl?
 
-        var news: [ASRepository.News] = []
-        let headerHost = UIHostingController(rootView: SourceListHeader(tabs: nil, news: []))
+        let headerHost = UIHostingController(rootView: SourceListHeader(tabs: nil))
         var headerHeight: CGFloat = 0
 
         weak var uiTableView: UITableView?
@@ -420,14 +407,12 @@ extension SourceAppsTableRepresentableView {
 /// Keeps a list that is at the top there when the header above it changes height
 struct SourceListHeader: View {
     let tabs: SourceTabBarView?
-    let news: [ASRepository.News]
 
-    var height: CGFloat { (tabs == nil ? 0 : SourceTabBarView.height) + (news.isEmpty ? 0 : 161) }
+    var height: CGFloat { tabs == nil ? 0 : SourceTabBarView.height }
 
     var body: some View {
         VStack(spacing: 0) {
             tabs
-            if !news.isEmpty { SourceNewsView(news: news).frame(height: 161) }
         }
         .ignoresSafeArea()
     }

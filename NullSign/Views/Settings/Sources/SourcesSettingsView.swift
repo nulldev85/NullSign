@@ -13,7 +13,6 @@ struct SourcesSettingsView: View {
 
 	@ObservedObject private var _collections = SourceCollections.shared
 	@AppStorage("NullSign.sourcesShowAppCount") private var _showsAppCount = true
-	@AppStorage("NullSign.sourcesCombinedNews") private var _combinedNews = true
 	@AppStorage(AppUpdateChecker.newestKey) private var _updateToNewest = false
 	@AppStorage("NullSign.libraryShowsUpdates") private var _libraryShowsUpdates = true
 	@AppStorage(AppUpdateChecker.singleSourceKey) private var _singleSourceDirectly = true
@@ -48,8 +47,6 @@ struct SourcesSettingsView: View {
 				.settingsAnchor(.localized("Hidden Apps"))
 				Toggle(.localized("Show App Counts"), isOn: $_showsAppCount)
 					.settingsAnchor(.localized("Show App Counts"))
-				Toggle(.localized("News in All Repositories"), isOn: $_combinedNews)
-					.settingsAnchor(.localized("News in All Repositories"))
 			} footer: {
 				Text(.localized("Default View is what the Sources tab opens to."))
 			}
