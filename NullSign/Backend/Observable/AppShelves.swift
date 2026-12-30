@@ -7,7 +7,7 @@ import Foundation
 import Combine
 import AltSourceKit
 
-/// One category of the Apps page: how many apps it has and its latest releases
+/// One category of the Apps page: how many apps it has and the most popular ones
 struct AppShelf: Identifiable, Sendable {
 	struct Entry: Identifiable, Sendable {
 		let app: ASRepository.App
@@ -116,13 +116,34 @@ extension AppShelves {
 		let url: URL?
 	}
 
+	/// One listing of an app
 	private struct Candidate {
 		let catalog: Int
 		let app: Int
 		let date: Date
-		let match: AppClassifier.Match
-		let version: String
+		let version: String?
+		let isTVBuild: Bool
+
+		/// Sources are free to put any date on anything, so version numbers
+		/// decide when they count the same thing
+		func isNewer(than other: Candidate) -> Bool {
+			// Apple TV builds are only for apps without one for this device
+			if isTVBuild != other.isTVBuild { return !isTVBuild }
+			switch AppClassifier.compareVersions(version, other.version) {
+			case .orderedDescending?: return true
+			case .orderedAscending?: return false
+			default: return date > other.date
+			}
+		}
+	}
+
+	/// Every listing of an app, with the latest one to show for it
+	private struct Listing {
+		var latest: Candidate
 		let name: String
+		let rank: Int
+		var category: AppCategory
+		var copies = 1
 	}
 
 	nonisolated private static let _topCount = 3
@@ -132,11 +153,12 @@ extension AppShelves {
 	/// Sources list every version and tweak of an app on its own, so the same
 	/// name and bundle ID come up a lot
 	private struct Classifier {
-		private var _known: [String: AppClassifier.Match] = [:]
+		typealias Result = (match: AppClassifier.Match, identity: Set<String>)
+		private var _known: [String: Result] = [:]
 
-		mutating func match(_ app: ASRepository.App) -> AppClassifier.Match {
+		mutating func classify(_ app: ASRepository.App) -> Result {
 			let key = "\(app.id ?? "")|\(app.name ?? "")|\(app.category ?? "")"
-			if let match = _known[key] { return match }
+			if let result = _known[key] { return result }
 			let match = AppClassifier.match(
 				name: app.currentName,
 				bundleID: app.id,
@@ -144,8 +166,9 @@ extension AppShelves {
 				description: app.localizedDescription ?? app.description,
 				sourceCategory: app.category
 			)
-			_known[key] = match
-			return match
+			let result = (match, AppClassifier.identity(name: app.currentName, bundleID: app.id, match: match))
+			_known[key] = result
+			return result
 		}
 	}
 
@@ -153,7 +176,7 @@ extension AppShelves {
 		var classifier = Classifier()
 		return repositories.compactMap { repository in
 			var filtered = repository
-			filtered.apps = repository.apps.filter { classifier.match($0).category == category }
+			filtered.apps = repository.apps.filter { classifier.classify($0).match.category == category }
 			return filtered.apps.isEmpty ? nil : filtered
 		}
 	}
@@ -161,72 +184,99 @@ extension AppShelves {
 	nonisolated private static func _sort(_ catalogs: [Catalog], hidden: Set<String>) -> (shelves: [AppShelf], recent: [AppShelf.Entry]) {
 		var classifier = Classifier()
 		var counts: [AppCategory: Int] = [:]
-		var candidates: [Candidate] = []
+		var listings: [Listing?] = []
+		var indexes: [String: Int] = [:]
+		// Where a listing went when it turned out to be the same app as another
+		var merged: [Int] = []
+		func current(_ index: Int) -> Int {
+			var index = index
+			while merged[index] != index {
+				merged[index] = merged[merged[index]]
+				index = merged[index]
+			}
+			return index
+		}
 		// Some sources date their apps years ahead
-		let latest = Date().addingTimeInterval(86_400)
+		let tomorrow = Date().addingTimeInterval(86_400)
 
 		for (catalogIndex, catalog) in catalogs.enumerated() {
 			for (appIndex, app) in catalog.repository.apps.enumerated()
 			where !SourceCollections.isHidden(app, in: catalog.repository, hidden: hidden) {
-				let match = classifier.match(app)
+				let (match, identity) = classifier.classify(app)
 				counts[match.category, default: 0] += 1
+
 				let date = app.currentDate?.date ?? .distantPast
-				candidates.append(Candidate(
-					catalog: catalogIndex,
-					app: appIndex,
-					date: date > latest ? .distantPast : date,
-					match: match,
-					version: app.currentVersion ?? "",
-					name: app.currentName
-				))
+				var listing = Listing(
+					latest: Candidate(
+						catalog: catalogIndex,
+						app: appIndex,
+						date: date > tomorrow ? .distantPast : date,
+						version: app.currentVersion,
+						isTVBuild: AppClassifier.isTVBuild(app.currentName)
+					),
+					name: app.currentName,
+					rank: match.rank,
+					category: match.category
+				)
+
+				// Can be more than one, when this has the name of one and the bundle ID of another
+				let same = Set(identity.compactMap { indexes[$0].map(current) }).sorted()
+				for index in same {
+					guard let known = listings[index] else { continue }
+					listing.copies += known.copies
+					if !listing.latest.isNewer(than: known.latest) {
+						listing.latest = known.latest
+						listing.category = known.category
+					}
+				}
+
+				let index: Int
+				if let first = same.first {
+					index = first
+					listings[first] = listing
+					for other in same.dropFirst() {
+						listings[other] = nil
+						merged[other] = first
+					}
+				} else {
+					index = listings.count
+					listings.append(listing)
+					merged.append(index)
+				}
+				for key in identity { indexes[key] = index }
 			}
 		}
-		candidates.sort(by: _isNewer)
 
-		var tops: [AppCategory: [AppShelf.Entry]] = [:]
-		var recent: [AppShelf.Entry] = []
-		// The apps on the card are left out of the list, so it needs spares
-		let recentLimit = recentCount + _topCount
-		var seen: Set<String> = []
-		// Apple TV builds only show up when there's none for this device
-		lazy var phoneApps = Set(candidates.lazy.filter { !AppClassifier.isTVBuild($0.name) }.map { AppClassifier.baseName($0.name) })
-
-		for candidate in candidates {
-			let category = candidate.match.category
-			let needsTop = tops[category, default: []].count < _topCount
-			let needsRecent = recent.count < recentLimit && candidate.date > .distantPast
-			guard needsTop || needsRecent else {
-				if tops.count == counts.count, tops.values.allSatisfy({ $0.count == _topCount }) { break }
-				continue
-			}
-			if AppClassifier.isTVBuild(candidate.name), phoneApps.contains(AppClassifier.baseName(candidate.name)) { continue }
-
-			let catalog = catalogs[candidate.catalog]
-			let app = catalog.repository.apps[candidate.app]
-			// Newest first, so whatever comes up again is an older or lesser copy
-			let keys = AppClassifier.identity(name: app.currentName, bundleID: app.id, match: candidate.match)
-			let isKnown = !seen.isDisjoint(with: keys)
-			seen.formUnion(keys)
-			guard !isKnown else { continue }
-
-			let entry = AppShelf.Entry(app: app, source: catalog.repository, sourceName: catalog.name, sourceURL: catalog.url)
-			if needsTop { tops[category, default: []].append(entry) }
-			if needsRecent { recent.append(entry) }
+		func entry(_ listing: Listing) -> AppShelf.Entry {
+			let catalog = catalogs[listing.latest.catalog]
+			return AppShelf.Entry(
+				app: catalog.repository.apps[listing.latest.app],
+				source: catalog.repository,
+				sourceName: catalog.name,
+				sourceURL: catalog.url
+			)
 		}
 
+		let apps = listings.compactMap { $0 }
+		let popular = Dictionary(grouping: apps.sorted(by: _isMorePopular), by: \.category)
 		let shelves = AppCategory.allCases.compactMap { category -> AppShelf? in
-			guard let count = counts[category], let top = tops[category] else { return nil }
-			return AppShelf(category: category, count: count, top: top)
+			guard let count = counts[category], let apps = popular[category] else { return nil }
+			return AppShelf(category: category, count: count, top: apps.prefix(_topCount).map(entry))
 		}
+		let recent = apps
+			.filter { $0.latest.date > .distantPast }
+			.sorted { $0.latest.date == $1.latest.date ? _isMorePopular($0, $1) : $0.latest.date > $1.latest.date }
+			// The apps on the card are left out of the list, so it needs spares
+			.prefix(recentCount + _topCount)
+			.map(entry)
 		return (shelves, recent)
 	}
 
-	/// Many sources give a whole batch one date, so well-known apps lead those
-	nonisolated private static func _isNewer(_ lhs: Candidate, _ rhs: Candidate) -> Bool {
-		if lhs.date != rhs.date { return lhs.date > rhs.date }
-		if lhs.match.rank != rhs.match.rank { return lhs.match.rank < rhs.match.rank }
-		let versions = lhs.version.compare(rhs.version, options: .numeric)
-		if versions != .orderedSame { return versions == .orderedDescending }
+	/// Well-known apps, then whatever sources list most, then the newest
+	nonisolated private static func _isMorePopular(_ lhs: Listing, _ rhs: Listing) -> Bool {
+		if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+		if lhs.copies != rhs.copies { return lhs.copies > rhs.copies }
+		if lhs.latest.date != rhs.latest.date { return lhs.latest.date > rhs.latest.date }
 		return lhs.name < rhs.name
 	}
 }

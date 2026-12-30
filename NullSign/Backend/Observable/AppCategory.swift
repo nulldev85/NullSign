@@ -48,19 +48,43 @@ enum AppClassifier {
 	/// Two listings are the same app when they share any of these. Sources
 	/// change names ("Infuse Pro", "Infuse++") and bundle IDs as they like.
 	static func identity(name: String, bundleID: String?, match: Match) -> Set<String> {
+		if let brand = match.brand { return ["brand:" + brand] }
 		var keys: Set<String> = []
-		if let brand = match.brand { keys.insert("brand:" + brand) }
 		if let bundleID, !bundleID.isEmpty { keys.insert("id:" + bundleID.lowercased()) }
 		let base = baseName(name)
 		if !base.isEmpty { keys.insert("name:" + base) }
 		return keys
 	}
 
+	/// Tweaked apps carry either the app's version or the tweak's, and those
+	/// say nothing about each other: Instagram 460 isn't newer than a tweak's
+	/// 2.2. It's nil when the numbers are too far apart to be the same kind.
+	static func compareVersions(_ lhs: String?, _ rhs: String?) -> ComparisonResult? {
+		guard let lhs = lhs.flatMap(_versionNumbers), let rhs = rhs.flatMap(_versionNumbers) else { return nil }
+		guard max(lhs[0], rhs[0]) <= min(lhs[0], rhs[0]) * 2 + 1 else { return nil }
+		for index in 0..<max(lhs.count, rhs.count) {
+			let (left, right) = (index < lhs.count ? lhs[index] : 0, index < rhs.count ? rhs[index] : 0)
+			if left != right { return left > right ? .orderedDescending : .orderedAscending }
+		}
+		return .orderedSame
+	}
+
+	/// "v21.51.1 (956)" is 21, 51 and 1. Nothing if it doesn't start with a number
+	private static func _versionNumbers(_ version: String) -> [Int]? {
+		var text = version.trimmingCharacters(in: .whitespaces)[...]
+		if text.first == "v" || text.first == "V" { text = text.dropFirst() }
+		let numbers = text.prefix { $0.isASCII && ($0.isNumber || $0 == ".") }.split(separator: ".").compactMap { Int($0) }
+		return numbers.isEmpty ? nil : numbers
+	}
+
 	static func isTVBuild(_ name: String) -> Bool { name.lowercased().contains("tvos") }
 
 	/// The name without what sources tack onto it
 	static func baseName(_ name: String) -> String {
-		var base = name.replacingOccurrences(of: #"\b(tvos|ipados|ios)\b"#, with: "", options: [.regularExpression, .caseInsensitive])
+		var base = name
+		if base.range(of: "os", options: .caseInsensitive) != nil {
+			base = base.replacingOccurrences(of: #"\b(tvos|ipados|ios)\b"#, with: "", options: [.regularExpression, .caseInsensitive])
+		}
 		for separator in ["(", "[", " - ", " – ", " — ", " | "] {
 			if let range = base.range(of: separator), range.lowerBound > base.startIndex { base = String(base[..<range.lowerBound]) }
 		}
@@ -88,7 +112,7 @@ enum AppClassifier {
 			guard needle.text.count > best?.length ?? 0, text.utf8.count >= needle.text.utf8.count, text.contains(needle.text) else { continue }
 			best = (needle.text.count, needle.rank)
 		}
-		return best.map { _match($0.rank) }
+		return (best?.rank ?? _exact[baseName(name)]).map(_match)
 	}
 
 	private static func _match(_ rank: Int) -> Match {
