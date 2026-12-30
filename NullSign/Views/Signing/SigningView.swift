@@ -19,7 +19,6 @@ struct SigningView: View {
 	@State private var _postSignAction: (() -> Void)? = nil
 	@State var appIcon: UIImage?
 	@AppStorage("NullSign.autoShowSigningLogs") private var _autoShowLogs: Bool = false
-	@Environment(\.horizontalSizeClass) private var _sizeClass
 
 	// MARK: Fetch
 	@FetchRequest(
@@ -46,35 +45,24 @@ struct SigningView: View {
 	// MARK: Body
     var body: some View {
 		NBNavigationView("", displayMode: .inline) {
-			ScrollViewReader { proxy in
-				// Wide screens get the app's identity and the options side by side.
-				if _sizeClass == .regular {
-					HStack(spacing: 0) {
-						Form {
-							_identity()
-							_signBarSpace
-						}
-						.scrollContentBackground(.hidden)
-						.disabled(_isSigning)
-						Form {
-							_advanced(proxy)
-							_signBarSpace
-						}
-						.scrollContentBackground(.hidden)
-						.disabled(_isSigning)
-					}
-					.nullSignPage()
-				} else {
-					Form {
-						_identity()
-						_advanced(proxy)
-						_signBarSpace
-					}
-					.scrollContentBackground(.hidden)
-					.nullSignPage()
-					.disabled(_isSigning)
-				}
+			ScrollView {
+				SigningCard(
+					app: app,
+					options: $_temporaryOptions,
+					appIcon: $appIcon,
+					certificate: _selectedCert(),
+					identifierSuggestion: Storage.shared.provisionIdentifier(for: _selectedCert(), app: app.identifier),
+					selectedCertificate: $_temporaryCertificate
+				)
+				.frame(maxWidth: 700)
+				.frame(maxWidth: .infinity)
+				.padding(.horizontal, FolderCardMetrics.margin)
+				.padding(.top, 12)
+				// Room for the Start Signing bar
+				.padding(.bottom, 90)
 			}
+			.nullSignPage()
+			.disabled(_isSigning)
 			.animation(.smooth, value: _isSigning)
 			.overlay {
 				VStack(spacing: 0) {
@@ -147,70 +135,6 @@ struct SigningView: View {
 		.onAppear { _temporaryOptions = _temporaryOptions.resolved(for: app) }
 		.onDisappear { UIApplication.shared.endEditing() }
     }
-}
-
-// MARK: - Extension: View
-extension SigningView {
-	@ViewBuilder
-	private func _identity() -> some View {
-		SigningCustomizationView(
-			app: app,
-			options: $_temporaryOptions,
-			appIcon: $appIcon,
-			identifierSuggestion: Storage.shared.provisionIdentifier(for: _selectedCert(), app: app.identifier)
-		)
-		_cert()
-	}
-
-	private func _advanced(_ proxy: ScrollViewProxy) -> some View {
-		SigningAdvancedView(
-			app: app,
-			options: $_temporaryOptions,
-			certificate: _selectedCert(),
-			scrollProxy: proxy
-		)
-	}
-
-	/// Room under the last row so the Start Signing bar never covers it.
-	private var _signBarSpace: some View {
-		Rectangle()
-			.foregroundStyle(.clear)
-			.frame(height: 30)
-			.listRowBackground(EmptyView())
-	}
-
-	@ViewBuilder
-	private func _cert() -> some View {
-		NBSection(.localized("Signing")) {
-			if let cert = _selectedCert() {
-				AppCapabilitiesRows(app: app, certificate: cert, identifier: _temporaryOptions.appIdentifier) {
-					NavigationLink {
-						CertificatesView(selectedCert: $_temporaryCertificate)
-					} label: {
-						CertificatesCellView(
-							cert: cert
-						)
-					}
-				}
-			} else {
-				Text(.localized("No Certificate"))
-					.font(.footnote)
-					.foregroundColor(.disabled())
-			}
-
-			if let cert = _selectedCert(), !Storage.shared.certificate(cert, supports: app.platform) {
-				Label(
-					app.platform == .tvOS
-						? String.localized("This certificate's profile doesn't include tvOS. Choose one that does to sign this Apple TV app.")
-						: String.localized("This certificate is for Apple TV apps. Choose an iOS certificate to sign this iPhone app."),
-					systemImage: "exclamationmark.triangle.fill"
-				)
-					.font(.footnote)
-					.foregroundStyle(NullSignStyle.warning)
-			}
-		}
-	}
-	
 }
 
 // MARK: - Extension: View (import)

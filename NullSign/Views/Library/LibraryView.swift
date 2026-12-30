@@ -303,32 +303,31 @@ struct LibraryView: View {
                 NullSignIdentityCard(certificate: NullSignIdentity.activeCertificate(in: Array(_certificates))) {
                     _isCertificatesPresenting = true
                 }
-                .nullSignListRow(top: 4, bottom: 6)
+                .nullSignListRow(top: 4, bottom: 6, horizontal: FolderCardMetrics.margin)
 
                 if let release = _selfUpdate.available {
                     NullSignSelfUpdateBanner(selfUpdate: _selfUpdate, release: release) {
                         _selfUpdateNotes = release
                     }
-                    .nullSignListRow(top: 4, bottom: 6)
+                    .nullSignListRow(top: 4, bottom: 6, horizontal: FolderCardMetrics.margin)
                 }
 
                 if _hasApps {
                     _libraryTools
-                        .nullSignListRow(top: 6, bottom: 4)
+                        .nullSignListRow(top: 6, bottom: 14, horizontal: FolderCardMetrics.margin)
 
-                    appsListContent
+                    _card(_cardContent)
 
-                    if !_showsInstalled && !_showsSigned && !_showsImported {
-                        _noResults
-                            .nullSignListRow(top: 28, bottom: 28)
-                    }
+                    Color.clear
+                        .frame(height: 20)
+                        .nullSignListRow(top: 0, bottom: 0)
                 } else {
                     _emptyLibrary
                         .nullSignListRow(top: 30, bottom: 30)
                 }
             }
             .listStyle(.plain)
-            // Section labels are short rows; don't pad them up to 44pt.
+            // The card is made of rows, and some are short; don't pad them up to 44pt.
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .nullSignPage()
@@ -346,58 +345,123 @@ struct LibraryView: View {
         }
     }
 
-    private var _showsInstalled: Bool {
-        _selectedScope == .installed && (!filteredInstalledApps.isEmpty || !filteredStandaloneInstalledRecords.isEmpty)
+    // MARK: Card
+    /// What the open tab lists, and where each row sits on the card.
+    private struct CardContent {
+        let installed: [AnyApp]
+        let records: [InstalledAppRecord]
+        let signed: [Signed]
+        let imported: [Imported]
+        /// Only tabs that mix both kinds need to say which is which.
+        let isLabeled: Bool
+        let rows: FolderCardRows
+
+        var recordsStart: Int { installed.count }
+        var signedStart: Int { installed.count + records.count + (_hasSignedLabel ? 1 : 0) }
+        var importedStart: Int { signedStart + signed.count + (_hasImportedLabel ? 1 : 0) }
+        var isEmpty: Bool { installed.isEmpty && records.isEmpty && signed.isEmpty && imported.isEmpty }
+
+        private var _hasSignedLabel: Bool { isLabeled && !signed.isEmpty }
+        private var _hasImportedLabel: Bool { isLabeled && !imported.isEmpty }
+
+        init(installed: [AnyApp], records: [InstalledAppRecord], signed: [Signed], imported: [Imported], isLabeled: Bool) {
+            self.installed = installed
+            self.records = records
+            self.signed = signed
+            self.imported = imported
+            self.isLabeled = isLabeled
+
+            func section(_ count: Int) -> [CGFloat] {
+                guard count > 0 else { return [] }
+                return (isLabeled ? [40] : []) + Array(repeating: 88, count: count)
+            }
+            let heights = Array(repeating: CGFloat(88), count: installed.count + records.count)
+                + section(signed.count) + section(imported.count)
+            rows = FolderCardRows(heights: heights.isEmpty ? [160] : heights)
+        }
     }
 
-    private var _showsSigned: Bool {
-        !filteredSignedApps.isEmpty && shouldShowSignedSection
+    private var _cardContent: CardContent {
+        let isInstalled = _selectedScope == .installed
+        return CardContent(
+            installed: isInstalled ? filteredInstalledApps : [],
+            records: isInstalled ? filteredStandaloneInstalledRecords : [],
+            signed: shouldShowSignedSection ? filteredSignedApps : [],
+            imported: shouldShowImportedSection ? filteredImportedApps : [],
+            isLabeled: _selectedScope == .all || _selectedScope == .updates
+        )
     }
 
-    private var _showsImported: Bool {
-        !filteredImportedApps.isEmpty && shouldShowImportedSection
-    }
-
-    // MARK: Apps List Content
     @ViewBuilder
-    private var appsListContent: some View {
-        if _showsInstalled {
-            let totalInstalled = filteredInstalledApps.count + filteredStandaloneInstalledRecords.count
-            NullSignSectionLabel(
-                title: .localized("Installed"),
-                count: totalInstalled,
-                prominent: true,
-                systemImage: "app.badge.checkmark"
-            )
-            .nullSignListRow(top: 20, bottom: 8, horizontal: 24)
-            .moveDisabled(true)
+    private func _card(_ content: CardContent) -> some View {
+        let style = FolderCardStyle(tabs: _visibleScopes, selection: _selectedScope)
 
-            ForEach(filteredInstalledApps) { entry in
-                _cell(for: entry.base, prefersOpenAction: true)
+        FolderCardHeader(tabs: _visibleScopes, selection: $_selectedScope, count: _count) { scope in
+            FolderCardDetail(text: _detail(for: scope))
+        }
+        .folderCardHeader(style, rows: content.rows)
+        .moveDisabled(true)
+
+        ForEach(Array(content.installed.enumerated()), id: \.element.id) { index, entry in
+            _cell(for: entry.base, prefersOpenAction: true)
+                .folderCardRow(style, at: content.rows[index], dividerInset: 68)
+        }
+        ForEach(Array(content.records.enumerated()), id: \.element.id) { index, record in
+            InstalledRecordCellView(record: record) {
+                _installedTracker.removeRecord(bundleID: record.bundleID)
             }
-            ForEach(filteredStandaloneInstalledRecords) { record in
-                InstalledRecordCellView(record: record) {
-                    _installedTracker.removeRecord(bundleID: record.bundleID)
-                }
-                .nullSignListRow(top: 5, bottom: 5)
-            }
+            .folderCardRow(style, at: content.rows[content.recordsStart + index], dividerInset: 68)
         }
 
-        if _showsSigned {
-            _sectionLabel(.localized("Signed"), apps: filteredSignedApps.map { $0 as AppInfoPresentable }, systemImage: "checkmark.seal")
-            ForEach(filteredSignedApps, id: \.uuid) { app in
+        if !content.signed.isEmpty {
+            if content.isLabeled {
+                _sectionLabel(.localized("Signed"), apps: content.signed.map { $0 as AppInfoPresentable }, systemImage: "checkmark.seal")
+                    .folderCardRow(style, at: content.rows[content.signedStart - 1], padding: 10)
+                    .moveDisabled(true)
+            }
+            ForEach(Array(content.signed.enumerated()), id: \.element.uuid) { index, app in
                 _cell(for: app)
+                    .folderCardRow(style, at: content.rows[content.signedStart + index], dividerInset: index == content.signed.count - 1 ? nil : 68)
             }
             .onMove(perform: _canReorder ? _moveSignedApps : nil)
         }
 
-        if _showsImported {
-            _sectionLabel(.localized("Imported"), apps: filteredImportedApps.map { $0 as AppInfoPresentable }, systemImage: "tray.and.arrow.down")
-            ForEach(filteredImportedApps, id: \.uuid) { app in
+        if !content.imported.isEmpty {
+            if content.isLabeled {
+                _sectionLabel(.localized("Imported"), apps: content.imported.map { $0 as AppInfoPresentable }, systemImage: "tray.and.arrow.down")
+                    .folderCardRow(style, at: content.rows[content.importedStart - 1], padding: 10)
+                    .moveDisabled(true)
+            }
+            ForEach(Array(content.imported.enumerated()), id: \.element.uuid) { index, app in
                 _cell(for: app)
+                    .folderCardRow(style, at: content.rows[content.importedStart + index], dividerInset: 68)
             }
             .onMove(perform: _canReorder ? _moveImportedApps : nil)
         }
+
+        if content.isEmpty {
+            _noResults
+                .folderCardRow(style, at: content.rows[0], padding: 24)
+                .moveDisabled(true)
+        }
+    }
+
+    private func _count(_ scope: Scope) -> Int? {
+        switch scope {
+        case .all: _signedApps.count + _importedApps.count
+        case .installed: _installedCount
+        case .signed: _signedApps.count
+        case .imported: _importedApps.count
+        case .updates: _updateCount
+        }
+    }
+
+    private func _detail(for scope: Scope) -> String {
+        if _isEditing, !_selectedAppUUIDs.isEmpty {
+            return .localized("%lld Selected", arguments: _selectedAppUUIDs.count)
+        }
+        let count = _count(scope) ?? 0
+        return count == 1 ? .localized("1 App") : .localized("%@ Apps", arguments: count.formatted())
     }
 
     /// While selecting, a section's count shows how many of its apps are selected.
@@ -413,8 +477,6 @@ struct LibraryView: View {
             prominent: true,
             systemImage: systemImage
         )
-        .nullSignListRow(top: 20, bottom: 8, horizontal: 24)
-        .moveDisabled(true)
     }
 
     private func _cell(for app: AppInfoPresentable, prefersOpenAction: Bool = false) -> some View {
@@ -437,7 +499,6 @@ struct LibraryView: View {
         )
         .compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
         .id(app.uuid)
-        .nullSignListRow(top: 5, bottom: 5)
     }
 
     private func _startUpdate(_ update: AppUpdate) {
@@ -456,25 +517,9 @@ struct LibraryView: View {
     }
 
     private var _libraryTools: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                NullSignSearchField(prompt: .localized("Search"), text: $_searchText)
-                _sortMenu
-            }
-            NullSignSegmentedControl(
-                options: _visibleScopes,
-                selection: $_selectedScope,
-                title: \.displayName,
-                count: { scope in
-                    switch scope {
-                    case .all: return nil
-                    case .installed: return _installedCount
-                    case .signed: return _signedApps.count
-                    case .imported: return _importedApps.count
-                    case .updates: return _updateCount
-                    }
-                }
-            )
+        HStack(spacing: 10) {
+            NullSignSearchField(prompt: .localized("Search"), text: $_searchText)
+            _sortMenu
         }
     }
 
@@ -794,14 +839,14 @@ extension LibraryView {
 
 // MARK: - Extension: View (Sort)
 extension LibraryView {
-    enum Scope: CaseIterable {
+    enum Scope: CaseIterable, FolderTab {
         case all
         case installed
         case signed
         case imported
         case updates
 
-        var displayName: String {
+        var title: String {
             switch self {
             case .all: return .localized("All")
             case .installed: return .localized("Installed")
@@ -818,6 +863,16 @@ extension LibraryView {
             case .signed: "signature"
             case .imported: "square.and.arrow.down"
             case .updates: "arrow.down.circle"
+            }
+        }
+
+        var palette: FolderPalette {
+            switch self {
+            case .all: .plum
+            case .installed: .forest
+            case .signed: .violet
+            case .imported: .blue
+            case .updates: .amber
             }
         }
     }

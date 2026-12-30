@@ -63,18 +63,13 @@ struct AppCapabilitiesView: View {
 struct AppCapabilitiesRows<Row: View>: View {
 	let app: AppInfoPresentable
 	let certificate: CertificatePair
-	var identifier: String?
 	@ViewBuilder let row: Row
 
 	@State private var _check: CapabilityCheck?
 
 	var body: some View {
-		row.task(id: [certificate.uuid, identifier]) {
-			guard let url = Storage.shared.getAppDirectory(for: app), !AppOffload.shared.contains(app) else { return }
-			let profiles = Storage.shared.profiles(for: certificate)
-			let check = await Task.detached { [identifier] in
-				CapabilityCheck(app: url, identifier: identifier, profiles: profiles)
-			}.value
+		row.task(id: certificate.uuid) {
+			let check = await CapabilityCheck.run(app: app, certificate: certificate)
 			if !Task.isCancelled { _check = check }
 		}
 
@@ -92,5 +87,17 @@ struct AppCapabilitiesRows<Row: View>: View {
 				}
 			}
 		}
+	}
+}
+
+extension CapabilityCheck {
+	/// Nothing when the app's files aren't here to look at
+	@MainActor
+	static func run(app: AppInfoPresentable, certificate: CertificatePair, identifier: String? = nil) async -> CapabilityCheck? {
+		guard let url = Storage.shared.getAppDirectory(for: app), !AppOffload.shared.contains(app) else { return nil }
+		let profiles = Storage.shared.profiles(for: certificate)
+		return await Task.detached {
+			CapabilityCheck(app: url, identifier: identifier, profiles: profiles)
+		}.value
 	}
 }

@@ -76,7 +76,7 @@ struct DownloadsHero: View {
 		.padding(16)
 		.background {
 			ZStack(alignment: .bottom) {
-				Color(.secondarySystemBackground)
+				Color.white.opacity(0.08)
 				SpeedCurve(samples: _speed.samples)
 					.fill(LinearGradient(colors: [_summary.phase.tint.opacity(0.28), _summary.phase.tint.opacity(0.02)], startPoint: .top, endPoint: .bottom))
 					.frame(height: 90)

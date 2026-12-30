@@ -10,7 +10,7 @@ import NimbleExtensions
 import NimbleViews
 
 // MARK: - View
-/// A library app as a NullSign card: icon, name and version, bundle ID,
+/// A library app on the Signer's card: icon, name and version, bundle ID,
 /// platform and status, and one primary action.
 struct LibraryCellView: View {
 	@Environment(\.editMode) private var editMode
@@ -28,8 +28,6 @@ struct LibraryCellView: View {
 	var onRemoveFromInstalled: (() -> Void)?
 
 	@ObservedObject private var _offload = AppOffload.shared
-
-	private let _cardShape = RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous)
 
 	// MARK: Selections
 	private var _isSelected: Bool {
@@ -91,17 +89,14 @@ struct LibraryCellView: View {
 				_primaryAction
 			}
 		}
-		.padding(14)
-		.nullSignSurface()
-		.overlay {
-			if isHighlighted {
-				_cardShape.strokeBorder(NullSignStyle.accent.opacity(0.9), lineWidth: 2)
-			} else if isEditing && _isSelected {
-				_cardShape.strokeBorder(NullSignStyle.accent, lineWidth: 2)
-			}
+		.background {
+			RoundedRectangle(cornerRadius: 18, style: .continuous)
+				.fill(Color.white.opacity(isHighlighted || (isEditing && _isSelected) ? 0.12 : 0))
+				.padding(.horizontal, -8)
+				.padding(.vertical, -4)
 		}
 		.animation(.easeInOut(duration: 0.3), value: isHighlighted)
-		.contentShape(_cardShape)
+		.contentShape(Rectangle())
 		.onTapGesture {
 			if isEditing {
 				_toggleSelection()
@@ -230,7 +225,7 @@ extension LibraryCellView {
 			} label: {
 				Text(.localized("Download"))
 			}
-			.buttonStyle(NullSignSecondaryButtonStyle(height: 32))
+			.buttonStyle(FolderCardButtonStyle())
 			.disabled(!_offload.canDownload(app))
 		} else if let update, let onUpdate {
 			Button {
@@ -239,7 +234,7 @@ extension LibraryCellView {
 			} label: {
 				Text(.localized("Update"))
 			}
-			.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
+			.buttonStyle(FolderCardButtonStyle())
 		} else if prefersOpenAction, isInstalled, app.platform != .tvOS, let bundleID = app.identifier {
 			Button {
 				NBHaptic.tap()
@@ -247,7 +242,7 @@ extension LibraryCellView {
 			} label: {
 				Text(.localized("Open"))
 			}
-			.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
+			.buttonStyle(FolderCardButtonStyle())
 		} else if app.isSigned {
 			Button {
 				NBHaptic.tap()
@@ -255,7 +250,7 @@ extension LibraryCellView {
 			} label: {
 				Text(.localized("Install"))
 			}
-			.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
+			.buttonStyle(FolderCardButtonStyle())
 			.disabled(Storage.shared.getCertificate(from: app)?.revoked == true)
 		} else {
 			Button {
@@ -264,18 +259,16 @@ extension LibraryCellView {
 			} label: {
 				Text(.localized("Sign"))
 			}
-			.buttonStyle(NullSignSecondaryButtonStyle(height: 32))
+			.buttonStyle(FolderCardButtonStyle())
 		}
 	}
 }
 
-/// Card for an installed app whose signed IPA was removed from the Library
+/// Row for an installed app whose signed IPA was removed from the Library
 /// (for example by Automatic Cleanup).
 struct InstalledRecordCellView: View {
 	let record: InstalledAppRecord
 	var onRemove: () -> Void
-
-	private let _cardShape = RoundedRectangle(cornerRadius: NullSignStyle.cardRadius, style: .continuous)
 
 	var body: some View {
 		HStack(spacing: 12) {
@@ -342,12 +335,10 @@ struct InstalledRecordCellView: View {
 				} label: {
 					Text(.localized("Open"))
 				}
-				.buttonStyle(NullSignPrimaryButtonStyle(height: 32))
+				.buttonStyle(FolderCardButtonStyle())
 			}
 		}
-		.padding(14)
-		.nullSignSurface()
-		.contentShape(_cardShape)
+		.contentShape(Rectangle())
 		.swipeActions(edge: .trailing, allowsFullSwipe: true) {
 			Button(role: .destructive, action: onRemove) {
 				Label(.localized("Remove"), systemImage: "trash")

@@ -12,8 +12,8 @@ import Darwin
 import IDeviceSwift
 
 // MARK: - View
-/// NullSign's Settings: the signing identity, then NullSign's settings in
-/// NullSign's card sections. NullSign's donation card and its alternate app
+/// NullSign's Settings: the signing identity, then every settings page on a
+/// card with a tab for each group. NullSign's donation card and its alternate app
 /// icons (Feather and NullSign artwork) aren't part of NullSign.
 struct SettingsView: View {
     @ObservedObject private var _selfUpdate = SelfUpdateManager.shared
@@ -21,6 +21,7 @@ struct SettingsView: View {
     @AppStorage("Feather.installationMethod") private var _installationMethod = 0
     @State private var _isCertificatesPresenting = false
     @State private var _search = ""
+    @AppStorage("NullSign.settingsTab") private var _tab = Tab.signing
 
     // MARK: Fetch
     @FetchRequest(
@@ -39,7 +40,7 @@ struct SettingsView: View {
     var body: some View {
         NBNavigationView(.localized("Settings"), displayMode: .inline) {
             ScrollView {
-                VStack(spacing: 28) {
+                VStack(spacing: 20) {
                     NullSignSearchField(prompt: .localized("Search Settings"), text: $_search)
 
                     if _query.isEmpty {
@@ -47,11 +48,15 @@ struct SettingsView: View {
                             _isCertificatesPresenting = true
                         }
 
-                        _signingSection
-                        _appSection
-                        _filesSection
-                        _maintenanceSection
-                        _aboutSection
+                        FolderCard(tabs: Tab.allCases, selection: $_tab) { tab in
+                            switch tab {
+                            case .signing: _signingRows
+                            case .app: _appRows
+                            case .files: _filesRows
+                            case .maintenance: _maintenanceRows
+                            case .about: _aboutRows
+                            }
+                        }
 
                         Text("Apps are signed on this device. Certificates and passwords never leave it.")
                             .font(.roundedUI(.footnote))
@@ -63,7 +68,7 @@ struct SettingsView: View {
                         _results
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, FolderCardMetrics.margin)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
@@ -151,10 +156,47 @@ extension SettingsView {
     }
 }
 
-// MARK: - Sections
+// MARK: - Tabs
 extension SettingsView {
-    private var _signingSection: some View {
-        NullSignSettingsSection(.localized("Signing")) {
+    enum Tab: String, CaseIterable, FolderTab {
+        case signing, app, files, maintenance, about
+
+        var title: String {
+            switch self {
+            case .signing: .localized("Signing")
+            case .app: .localized("App")
+            case .files: .localized("Files")
+            case .maintenance: .localized("Maintenance")
+            case .about: .localized("About")
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .signing: "checkmark.seal"
+            case .app: "gearshape"
+            case .files: "folder"
+            case .maintenance: "wrench.and.screwdriver"
+            case .about: "info.circle"
+            }
+        }
+
+        var palette: FolderPalette {
+            switch self {
+            case .signing: .violet
+            case .app: .blue
+            case .files: .amber
+            case .maintenance: .ruby
+            case .about: .forest
+            }
+        }
+    }
+}
+
+// MARK: - Rows
+extension SettingsView {
+    private var _signingRows: some View {
+        Group {
             _link(.localized("Certificates"), systemImage: "checkmark.seal", value: _certificates.count.description) {
                 CertificatesView()
             }
@@ -185,8 +227,8 @@ extension SettingsView {
         }
     }
 
-    private var _appSection: some View {
-        NullSignSettingsSection(.localized("App")) {
+    private var _appRows: some View {
+        Group {
             _link(.localized("Appearance"), systemImage: "circle.lefthalf.filled") {
                 AppearanceView()
             }
@@ -221,8 +263,8 @@ extension SettingsView {
         }
     }
 
-    private var _filesSection: some View {
-        NullSignSettingsSection(.localized("Files")) {
+    private var _filesRows: some View {
+        Group {
             _link(.localized("Files & Compression"), systemImage: "shippingbox") {
                 FilesCompressionView()
             }
@@ -248,11 +290,8 @@ extension SettingsView {
         }
     }
 
-    private var _maintenanceSection: some View {
-        NullSignSettingsSection(
-            .localized("Maintenance"),
-            detail: .localized("Check what is using space, back up your setup, or reset the app.")
-        ) {
+    private var _maintenanceRows: some View {
+        Group {
             _link(.localized("Storage"), systemImage: "internaldrive") {
                 StorageView()
             }
@@ -275,8 +314,8 @@ extension SettingsView {
         }
     }
 
-    private var _aboutSection: some View {
-        NullSignSettingsSection(.localized("About")) {
+    private var _aboutRows: some View {
+        Group {
             _link(
                 .localized("About NullSign"),
                 systemImage: "info.circle",

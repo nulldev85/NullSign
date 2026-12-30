@@ -18,30 +18,28 @@ struct BatchAppOptionsView: View {
 
 	// MARK: Body
 	var body: some View {
-		ScrollViewReader { proxy in
-			NBList(app.name ?? .localized("Unknown")) {
-				SigningCustomizationView(
+		ScrollView {
+			VStack(alignment: .leading, spacing: 12) {
+				SigningCard(
 					app: app,
 					options: $options,
 					appIcon: $appIcon,
+					certificate: certificate,
 					identifierSuggestion: identifierSuggestion
 				)
 
-				SigningAdvancedView(
-					app: app,
-					options: $options,
-					certificate: certificate,
-					showsProperties: false,
-					scrollProxy: proxy
-				)
-
-				Section {
-				} footer: {
-					Text(.localized("The certificate and properties are set once for the whole batch."))
-				}
-				.listRowBackground(NullSignStyle.groupedSurface)
+				Text(.localized("The certificate and properties are set once for the whole batch."))
+					.font(.roundedUI(.footnote))
+					.foregroundStyle(NullSignStyle.faint)
+					.padding(.horizontal, FolderCardMetrics.padding)
 			}
+			.frame(maxWidth: 700)
+			.frame(maxWidth: .infinity)
+			.padding(.horizontal, FolderCardMetrics.margin)
+			.padding(.vertical, 12)
 		}
+		.nullSignPage()
+		.navigationTitle(app.name ?? .localized("Unknown"))
 		.toolbar {
 			NBToolbarButton(
 				.localized("Reset"),

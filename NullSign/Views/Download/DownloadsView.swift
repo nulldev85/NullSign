@@ -22,14 +22,13 @@ struct DownloadsView: View {
 
 	var body: some View {
 		NBNavigationView(.localized("Downloads")) {
-			NBFlatList(selection: _isEditing ? $_selection : nil) {
-				_active
-				_failures
-				_finished
+			List(selection: _isEditing ? $_selection : nil) {
+				if !_isEmpty { _card }
 			}
-			.pinnedSearch(text: $_search, prompt: .localized("Search")) {
-				if !_isEmpty { DownloadFilterBar(selection: $_filter, count: _count) }
-			}
+			.listStyle(.plain)
+			.environment(\.defaultMinListRowHeight, 0)
+			.scrollContentBackground(.hidden)
+			.pinnedSearch(text: $_search, prompt: .localized("Search"))
 			.overlay { _empty }
 			.nullSignPage()
 			.tabPage()
@@ -38,7 +37,6 @@ struct DownloadsView: View {
 			.selectionActionBar(isActive: _isEditing && !_selection.isEmpty, actions: _selectionActions)
 			.animation(.smooth, value: _manager.downloads.map(\.id))
 			.animation(.smooth, value: _history.records.map(\.id))
-			.animation(.smooth, value: _filter)
 			.animation(.smooth, value: _isEditing)
 			.urlImportAlert(isPresented: $_isAddingURL)
 		}
@@ -53,7 +51,7 @@ struct DownloadsView: View {
 
 // MARK: - Content
 private extension DownloadsView {
-	enum Filter: CaseIterable {
+	enum Filter: CaseIterable, FolderTab {
 		case all, active, finished, failed
 
 		var title: String {
@@ -62,6 +60,55 @@ private extension DownloadsView {
 			case .active: .localized("Active")
 			case .finished: .localized("Completed")
 			case .failed: .localized("Failed")
+			}
+		}
+
+		var systemImage: String {
+			switch self {
+			case .all: "tray.full"
+			case .active: "arrow.down.circle"
+			case .finished: "checkmark.circle"
+			case .failed: "exclamationmark.triangle"
+			}
+		}
+
+		var palette: FolderPalette {
+			switch self {
+			case .all: .blue
+			case .active: .violet
+			case .finished: .forest
+			case .failed: .ruby
+			}
+		}
+	}
+
+	/// Everything on the card, top to bottom
+	struct Row: Identifiable {
+		enum Kind {
+			case summary
+			case active(Download)
+			case label(String, count: Int)
+			case record(DownloadRecord)
+			case empty
+		}
+
+		/// Not a plain string, or the list would let people select the labels too
+		struct ID: Hashable { let value: String }
+
+		let id: ID
+		let kind: Kind
+
+		init(_ id: String, _ kind: Kind) {
+			self.id = ID(value: id)
+			self.kind = kind
+		}
+
+		var height: CGFloat {
+			switch kind {
+			case .summary: 180
+			case .active, .record: 72
+			case .label: 38
+			case .empty: 150
 			}
 		}
 	}
@@ -94,49 +141,78 @@ private extension DownloadsView {
 		}
 	}
 
-	@ViewBuilder
-	var _active: some View {
-		if !_downloads.isEmpty {
-			Section {
-				if !_isEditing, _search.isEmpty {
-					DownloadsHero(downloads: _manager.downloads)
-						.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 10, trailing: 16))
-						.listRowSeparator(.hidden)
-				}
-				ForEach(_downloads) { download in
-					ActiveDownloadRow(download: download, isEditing: _isEditing) { _select(download.id) }
-						.tag(download.id)
-				}
-			}
-		}
-	}
+	var _rows: [Row] {
+		var rows: [Row] = []
 
-	@ViewBuilder
-	var _failures: some View {
-		let records = _failedRecords
-		if !records.isEmpty {
-			NBSection(.localized("Failed"), secondary: records.count.description) {
-				_rows(records)
-			}
-		}
-	}
+		let downloads = _downloads
+		if !downloads.isEmpty, !_isEditing, _search.isEmpty { rows.append(Row("summary", .summary)) }
+		rows += downloads.map { Row($0.id, .active($0)) }
 
-	var _finished: some View {
+		let failed = _failedRecords
+		if !failed.isEmpty, _filter == .all {
+			rows.append(Row("label.failed", .label(.localized("Failed"), count: failed.count)))
+		}
+		rows += failed.map { Row($0.id, .record($0)) }
+
 		let days = Dictionary(grouping: _finishedRecords) { Calendar.current.startOfDay(for: $0.date) }.sorted { $0.key > $1.key }
-		return ForEach(days, id: \.key) { day in
-			NBSection(Self._dayFormatter.string(from: day.key), secondary: day.value.count.description) {
-				_rows(day.value)
-			}
+		for (day, records) in days {
+			rows.append(Row("label.\(day.timeIntervalSince1970)", .label(Self._dayFormatter.string(from: day), count: records.count)))
+			rows += records.map { Row($0.id, .record($0)) }
+		}
+
+		return rows.isEmpty ? [Row("empty", .empty)] : rows
+	}
+
+	@ViewBuilder
+	var _card: some View {
+		let rows = _rows
+		let places = FolderCardRows(heights: rows.map(\.height))
+		let style = FolderCardStyle(tabs: Filter.allCases, selection: _filter)
+		let library = Storage.shared.libraryUUIDs
+
+		FolderCardHeader(tabs: Filter.allCases, selection: $_filter, count: _count) { filter in
+			FolderCardDetail(text: _count(filter).formatted())
+		}
+		.folderCardHeader(style, rows: places)
+
+		ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+			_rowView(row, isLastOfGroup: _endsGroup(rows, at: index), style: style, place: places[index], library: library)
 		}
 	}
 
-	func _rows(_ records: [DownloadRecord]) -> some View {
-		let library = Storage.shared.libraryUUIDs
-		return ForEach(records) { record in
+	func _endsGroup(_ rows: [Row], at index: Int) -> Bool {
+		guard index + 1 < rows.count else { return true }
+		if case .label = rows[index + 1].kind { return true }
+		return false
+	}
+
+	@ViewBuilder
+	func _rowView(_ row: Row, isLastOfGroup: Bool, style: FolderCardStyle, place: FolderCardRows.Place, library: Set<String>) -> some View {
+		let divider: CGFloat? = isLastOfGroup ? nil : 68
+		switch row.kind {
+		case .summary:
+			DownloadsHero(downloads: _manager.downloads)
+				.folderCardRow(style, at: place)
+		case .active(let download):
+			ActiveDownloadRow(download: download, isEditing: _isEditing) { _select(download.id) }
+				.folderCardRow(style, at: place, dividerInset: divider)
+				.tag(download.id)
+		case .label(let title, let count):
+			NullSignSectionLabel(title: title, count: count)
+				.folderCardRow(style, at: place, padding: 10)
+		case .record(let record):
 			DownloadHistoryRow(record: record, isEditing: _isEditing, isInLibrary: library.contains(record.libraryUUID ?? ""), onSelect: { _select(record.id) }) {
 				_remove([record])
 			}
+			.folderCardRow(style, at: place, dividerInset: divider)
 			.tag(record.id)
+		case .empty:
+			NullSignEmptyState(
+				systemImage: _search.isEmpty ? "tray" : "magnifyingglass",
+				title: _search.isEmpty ? .localized("Nothing Here") : .localized("No Results"),
+				message: ""
+			)
+			.folderCardRow(style, at: place)
 		}
 	}
 
@@ -151,12 +227,6 @@ private extension DownloadsView {
 				Button { TabSelectionObserver.shared.open(.sources) } label: { RowPill(title: .localized("Browse Sources")) }
 					.buttonStyle(.plain)
 			}
-		} else if _downloads.isEmpty && _failedRecords.isEmpty && _finishedRecords.isEmpty {
-			NBContentUnavailable(
-				_search.isEmpty ? .localized("Nothing Here") : .localized("No Results"),
-				systemImage: _search.isEmpty ? "tray" : "magnifyingglass",
-				description: ""
-			)
 		}
 	}
 
@@ -301,27 +371,5 @@ private extension DownloadsView {
 	func _remove(_ records: [DownloadRecord]) {
 		_manager.dismissRecent(records)
 		_history.remove(records)
-	}
-}
-
-// MARK: - Filter
-private struct DownloadFilterBar: View {
-	@Binding var selection: DownloadsView.Filter
-	let count: (DownloadsView.Filter) -> Int
-
-	var body: some View {
-		FilterBar {
-			ForEach(DownloadsView.Filter.allCases.filter { $0 == .all || $0 == selection || count($0) > 0 }, id: \.self) { filter in
-				let isSelected = filter == selection
-				Button { selection = filter } label: {
-					FilterChip(isSelected: isSelected) {
-						Text(filter.title)
-						Text(verbatim: "\(count(filter))")
-							.monospacedDigit()
-							.foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.75)) : AnyShapeStyle(.secondary))
-					}
-				}
-			}
-		}
 	}
 }

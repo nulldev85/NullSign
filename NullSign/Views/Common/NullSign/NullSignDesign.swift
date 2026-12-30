@@ -321,74 +321,6 @@ struct NullSignSearchField: View {
 	}
 }
 
-struct NullSignSegmentedControl<Value: Hashable>: View {
-	let options: [Value]
-	@Binding var selection: Value
-	let title: (Value) -> String
-	var count: ((Value) -> Int?)? = nil
-	@Namespace private var _namespace
-	@Environment(\.accessibilityReduceMotion) private var _reduceMotion
-
-	private var _isScrollable: Bool { options.count > 4 }
-
-	var body: some View {
-		Group {
-			if _isScrollable {
-				ScrollView(.horizontal, showsIndicators: false) {
-					_segments
-				}
-			} else {
-				_segments
-			}
-		}
-		.padding(4)
-		.background(NullSignStyle.accent.opacity(0.08), in: Capsule())
-		.overlay(Capsule().strokeBorder(NullSignStyle.accent.opacity(0.45), lineWidth: 1))
-	}
-
-	private var _segments: some View {
-		HStack(spacing: _isScrollable ? 2 : 0) {
-			ForEach(options, id: \.self) { option in
-				let isSelected = option == selection
-				Button {
-					guard !isSelected else { return }
-					UISelectionFeedbackGenerator().selectionChanged()
-					withAnimation(_reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
-						selection = option
-					}
-				} label: {
-					HStack(spacing: 5) {
-						Text(title(option))
-							.foregroundStyle(isSelected ? Color.white : NullSignStyle.accent)
-						if let value = count?(option) {
-							Text(verbatim: "\(value)")
-								.foregroundStyle(isSelected ? Color.white.opacity(0.9) : NullSignStyle.accent.opacity(0.85))
-								.monospacedDigit()
-								.contentTransition(.numericText())
-						}
-					}
-					.font(.roundedUI(.subheadline, weight: .bold))
-					.lineLimit(1)
-					.minimumScaleFactor(0.8)
-					.padding(.horizontal, _isScrollable ? 12 : 6)
-					.frame(maxWidth: _isScrollable ? nil : .infinity)
-					.frame(minHeight: 36)
-					.background {
-						if isSelected {
-							Capsule()
-								.fill(NullSignStyle.actionBlue)
-								.matchedGeometryEffect(id: "segment", in: _namespace)
-						}
-					}
-					.contentShape(Rectangle())
-				}
-				.buttonStyle(.plain)
-				.accessibilityAddTraits(isSelected ? .isSelected : [])
-			}
-		}
-	}
-}
-
 // MARK: - Empty State
 
 struct NullSignEmptyState<Actions: View>: View {
@@ -420,11 +352,13 @@ struct NullSignEmptyState<Actions: View>: View {
 				Text(title)
 					.font(.roundedUI(.title3, weight: .heavy))
 					.multilineTextAlignment(.center)
-				Text(message)
-					.font(.roundedUI(.subheadline))
-					.foregroundStyle(NullSignStyle.muted)
-					.multilineTextAlignment(.center)
-					.fixedSize(horizontal: false, vertical: true)
+				if !message.isEmpty {
+					Text(message)
+						.font(.roundedUI(.subheadline))
+						.foregroundStyle(NullSignStyle.muted)
+						.multilineTextAlignment(.center)
+						.fixedSize(horizontal: false, vertical: true)
+				}
 			}
 
 			actions
