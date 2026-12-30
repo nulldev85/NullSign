@@ -161,7 +161,7 @@ struct CategoryCard: View {
 				onOpenCategory(shelf.category)
 			} label: {
 				HStack(spacing: 5) {
-					Text(.localized("%@ Apps", arguments: shelf.count.formatted()))
+					Text(verbatim: .localized("%@ Apps", arguments: shelf.count.formatted()))
 						.font(.roundedUI(.body, weight: .medium))
 						.monospacedDigit()
 					Image(systemName: "chevron.right")
