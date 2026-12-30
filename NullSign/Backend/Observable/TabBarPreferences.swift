@@ -11,8 +11,11 @@ final class TabBarPreferences: ObservableObject {
 
 	/// `settings` excluded so the user can always reach this screen to undo changes.
 	static let hideableTabs: [TabEnum] = [.sources, .library, .tweaks, .files, .downloads]
-	// NullSign starts with Apps, Signer and Settings; the rest can be shown in Settings › Tab Bar.
-	static let hiddenByDefault: Set<TabEnum> = [.tweaks, .files, .downloads]
+	// NullSign starts with Apps, Signer, Files, Downloads and Settings; Tweaks can be shown in Settings › Tab Bar.
+	static let hiddenByDefault: Set<TabEnum> = [.tweaks]
+
+	/// Files and Downloads are turned on once for everyone who had a tab bar before they existed
+	private static let _filesAndDownloadsKey = "NullSign.tabBar.showedFilesAndDownloads"
 
 	/// On iPhone one tab can float above the bar
 	static let hasExtra = UIDevice.current.userInterfaceIdiom == .phone
@@ -102,7 +105,19 @@ final class TabBarPreferences: ObservableObject {
 		self.extra = loadedExtra
 		self._appliedExtra = loadedExtra
 
-		_normalize()
+		if !defaults.bool(forKey: Self._filesAndDownloadsKey) {
+			defaults.set(true, forKey: Self._filesAndDownloadsKey)
+			hidden.subtract([.files, .downloads])
+			// Past five tabs an iPhone hides the rest under More, so Downloads floats above the bar instead
+			if extra == nil, Self.isCrowded(visibleTabs.count) {
+				extra = .downloads
+				_appliedExtra = .downloads
+			}
+			_normalize()
+			_save()
+		} else {
+			_normalize()
+		}
 	}
 
 	// MARK: Derived
