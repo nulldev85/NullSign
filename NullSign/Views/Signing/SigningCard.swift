@@ -80,9 +80,18 @@ struct SigningCard: View {
 		options.tweakInjections?.filter(\.enabled).count ?? 0
 	}
 
-	/// The whole card takes the color of the app that's being signed
-	private var _icon: CardIcon {
-		appIcon.map { CardIcon($0, key: "custom-\($0.hash)") } ?? CardIcon(app: app)
+	/// The ones on each tab's rows, which color the card
+	private func _icons(_ tab: Tab) -> [CardIcon] {
+		switch tab {
+		case .app:
+			return [appIcon.map { CardIcon($0, key: "custom-\($0.hash)") } ?? CardIcon(app: app)]
+		case .certificate:
+			return [CardIcon(systemImage: "checkmark.seal", tint: _needsAttention(.certificate) ? NullSignStyle.warning : nil)]
+		case .tweaks:
+			return ["syringe", "doc.text.magnifyingglass", "shippingbox"].map { CardIcon(systemImage: $0) }
+		case .advanced:
+			return ["checkmark.seal", "doc.text", "slider.horizontal.3", "checkmark.shield"].map { CardIcon(systemImage: $0) }
+		}
 	}
 
 	/// A problem on a closed tab would otherwise go unseen
@@ -96,7 +105,7 @@ struct SigningCard: View {
 
 	// MARK: Body
 	var body: some View {
-		FolderCard(tabs: _tabs, selection: $_tab, needsAttention: _needsAttention, icons: { _ in [_icon] }) { tab in
+		FolderCard(tabs: _tabs, selection: $_tab, needsAttention: _needsAttention, icons: _icons) { tab in
 			switch tab {
 			case .app: _appRows
 			case .certificate: _certificateRows

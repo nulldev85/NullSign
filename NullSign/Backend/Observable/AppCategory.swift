@@ -48,7 +48,7 @@ enum AppClassifier {
 	/// Two listings are the same app when they share any of these. Sources
 	/// change names ("Infuse Pro", "Infuse++") and bundle IDs as they like.
 	static func identity(name: String, bundleID: String?, match: Match) -> Set<String> {
-		if let brand = match.brand { return ["brand:" + brand] }
+		if let brand = match.brand { return ["brand:" + (_sameApp[brand] ?? brand)] }
 		var keys: Set<String> = []
 		if let bundleID, !bundleID.isEmpty { keys.insert("id:" + bundleID.lowercased()) }
 		let base = baseName(name)
@@ -95,6 +95,14 @@ enum AppClassifier {
 
 	private static let _editions: Set<String> = [
 		"plus", "pro", "premium", "vip", "mod", "modded", "hack", "hacked", "cracked", "unlocked", "tweaked", "tweak", "beta", "ipa", "app", "for"
+	]
+
+	/// Known apps with a second entry in the list
+	private static let _sameApp = [
+		"eeveespotify": "spotify", "vlcformobile": "vlc", "peacocktv": "peacock", "tubitv": "tubi", "disneyplus": "disney", "hbomax": "max",
+		"locketwidget": "locket", "vkontakte": "vk", "weixin": "wechat", "bigolive": "bigo", "lensaai": "lensa", "dazzcam": "dazz",
+		"deltaemulator": "delta", "manicemu": "manic", "risesleep": "rise", "ankimobile": "anki", "gauthmath": "gauth",
+		"documentsbyreaddle": "documents"
 	]
 
 	// MARK: Known apps

@@ -24,9 +24,8 @@ struct SourcesAddView: View {
 	@State private var _userAgent: String?
 	@ObservedObject private var _gitHubTokens = GitHubTokens.shared
 
-	/// NullSign features only its own source, Null's Apps, so it can be added
-	/// back after being removed.
-	static let featuredSources: [URL] = [Storage.nullSignSourceURL]
+	/// The sources NullSign comes with, so they can be added back after being removed.
+	static let featuredSources: [URL] = [Storage.nullSignSourceURL, Storage.fastSignSourceURL]
 
 	private var _isBusy: Bool { _isImporting || _isSaving }
 	private var _trimmedURL: String { _sourceURL.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -347,9 +346,7 @@ extension SourcesAddView {
 	private func _refreshFeatured() {
 		_featured = _allFeatured
 			.filter { url, data in
-				url == Storage.nullSignSourceURL
-					? !Storage.shared.hasNullSignSource()
-					: !Storage.shared.sourceExists(data.id ?? url.absoluteString)
+				!Storage.shared.hasSource(at: url) && !Storage.shared.sourceExists(data.id ?? url.absoluteString)
 			}
 			.sorted {
 				($0.data.name ?? "").localizedCaseInsensitiveCompare($1.data.name ?? "") == .orderedAscending

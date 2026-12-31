@@ -243,6 +243,23 @@ struct SourceIconPlaceholder: View {
 }
 
 /// A remote image loaded through Nuke, shaped like an app icon.
+/// Lists share one small copy of each icon, so it's there right away on the next page.
+/// Sources have icons of a thousand pixels and more, too much for a list to scroll.
+enum RowIcon {
+	private static let _width: CGFloat = 60
+
+	static func processors(size: CGFloat) -> [any ImageProcessing] {
+		[ImageProcessors.Resize(width: max(size, _width))]
+	}
+
+	/// The copy from the list an app was opened from
+	@MainActor
+	static func cached(_ url: URL) -> Image? {
+		let request = ImageRequest(url: url, processors: processors(size: _width))
+		return ImagePipeline.shared.cache.cachedImage(for: request, caches: .memory).map { Image(uiImage: $0.image) }
+	}
+}
+
 struct LazyImageIcon: View {
 	let url: URL
 	var referer: URL? = nil
@@ -251,7 +268,7 @@ struct LazyImageIcon: View {
 	var fallbackAssetName: String? = nil
 
 	/// Also used to read an icon's color, so that finds the same picture in the cache
-	static func request(for url: URL, referer: URL?) -> ImageRequest {
+	static func request(for url: URL, referer: URL?, size: CGFloat) -> ImageRequest {
 		var urlRequest = URLRequest(url: url)
 		urlRequest.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
 		urlRequest.setValue(
@@ -265,11 +282,11 @@ struct LazyImageIcon: View {
 			components.fragment = nil
 			urlRequest.setValue(components.url?.absoluteString, forHTTPHeaderField: "Referer")
 		}
-		return ImageRequest(urlRequest: urlRequest)
+		return ImageRequest(urlRequest: urlRequest, processors: RowIcon.processors(size: size))
 	}
 
 	var body: some View {
-		LazyImage(request: Self.request(for: url, referer: referer)) { state in
+		LazyImage(request: Self.request(for: url, referer: referer, size: size)) { state in
 			if let image = state.image {
 				image.appIconStyle(size: size, isCircle: false, background: NullSignStyle.raisedPanel)
 			} else if let fallbackAssetName {

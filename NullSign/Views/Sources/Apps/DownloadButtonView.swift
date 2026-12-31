@@ -9,7 +9,6 @@ import Combine
 import AltSourceKit
 import NimbleViews
 import NimbleExtensions
-import CoreData
 
 struct DownloadButtonView: View {
 	let app: ASRepository.App
@@ -20,20 +19,16 @@ struct DownloadButtonView: View {
 	@ObservedObject private var _updateChecker = AppUpdateChecker.shared
 
 	@State private var _copy: LibraryCopy?
-	@State private var _hasChecked = false
-	@State private var _hasAppeared = false
 
 	private let tabSelection = TabSelectionObserver.shared
 
-	@FetchRequest(
-		entity: Signed.entity(),
-		sortDescriptors: []
-	) private var signedApps: FetchedResults<Signed>
-
-	@FetchRequest(
-		entity: Imported.entity(),
-		sortDescriptors: []
-	) private var importedApps: FetchedResults<Imported>
+	init(app: ASRepository.App, source: ASRepository, isOnCard: Bool = false) {
+		self.app = app
+		self.source = source
+		self.isOnCard = isOnCard
+		// Known from the start, so rows don't draw twice while their page slides in
+		__copy = State(initialValue: SourceAppActions.libraryCopy(of: app))
+	}
 
 	private var _hasUpdate: Bool {
 		_updateChecker.updates.contains { update in
@@ -56,26 +51,16 @@ struct DownloadButtonView: View {
 				} else {
 					_libraryPill(copy)
 				}
-			} else if _hasChecked {
-				if isOnCard {
-					_pill(.localized("Get"), style: .onCard, action: _download)
-				} else {
-					_pill(.localized("Get"), systemImage: "arrow.down.circle", action: _download)
-				}
+			} else if isOnCard {
+				_pill(.localized("Get"), style: .onCard, action: _download)
+			} else {
+				_pill(.localized("Get"), systemImage: "arrow.down.circle", action: _download)
 			}
 		}
-		.onAppear {
-			_findCopy()
-			// Delay setting hasAppeared to prevent initial animation
-			DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-				_hasAppeared = true
-			}
-		}
-		.onChange(of: signedApps.count) { _ in _findCopy() }
-		.onChange(of: importedApps.count) { _ in _findCopy() }
-		.onReceive(NotificationCenter.default.publisher(for: AppOrigins.didChange).receive(on: DispatchQueue.main)) { _ in _findCopy() }
-		.animation(_hasAppeared ? .easeInOut(duration: 0.25) : nil, value: download != nil)
-		.animation(_hasAppeared ? .easeInOut(duration: 0.25) : nil, value: _copy)
+		.onAppear(perform: _findCopy)
+		.onReceive(LibraryIndex.shared.changed) { _findCopy() }
+		.animation(.easeInOut(duration: 0.25), value: download != nil)
+		.animation(.easeInOut(duration: 0.25), value: _copy)
 	}
 
 	private func _libraryPill(_ copy: LibraryCopy) -> some View {
@@ -184,8 +169,8 @@ struct DownloadButtonView: View {
 	}
 
 	private func _findCopy() {
-		_copy = SourceAppActions.libraryCopy(of: app)
-		_hasChecked = true
+		let copy = SourceAppActions.libraryCopy(of: app)
+		if copy != _copy { _copy = copy }
 	}
 }
 

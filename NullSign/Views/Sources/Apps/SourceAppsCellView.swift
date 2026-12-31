@@ -35,6 +35,7 @@ struct SourceAppsCellView: View {
 									.offset(x: 39, y: 4)
 							}
 						}
+						.processors(RowIcon.processors(size: 20))
 					}
 				}
 				DownloadButtonView(app: app, source: source)

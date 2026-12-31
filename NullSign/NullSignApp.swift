@@ -42,6 +42,11 @@ struct NullSignApp: App {
         !activeManualDownloads.isEmpty || !activeNonManualDownloads.isEmpty
     }
     
+    /// Opening Downloads only moves the page when there's a header to put away
+    private var _hidesHeader: Bool {
+        _downloads.isPageVisible && _downloadDisplay == .header && (hasActiveDownloads || !downloadManager.failedDownloads.isEmpty)
+    }
+
     init() {
         SettingsMigration.runIfNeeded()
         UserDefaults.standard.register(defaults: [
@@ -95,7 +100,7 @@ struct NullSignApp: App {
             }
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: hasActiveDownloads)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: downloadManager.failedDownloads.isEmpty)
-            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: _downloads.isPageVisible)
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: _hidesHeader)
             .overlay {
                 if _downloadDisplay == .floating {
                     DownloadBubbleOverlay()
@@ -472,7 +477,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 		InstallCleanup.flush()
 		_addDefaultCertificates()
 		if Storage.shared.loadError == nil {
-			Storage.shared.addNullSignSourceIfNeeded()
+			Storage.shared.addDefaultSourcesIfNeeded()
 			Storage.shared.migrateNullSign1CertificateChoice()
 		}
 		// Keep a paired Apple TV's address and port current for installs.
@@ -733,7 +738,8 @@ class AppDelegate: NSObject, UIApplicationDelegate, DownloadManager.ErrorDelegat
 			$0.dataCache = dataCache
 			$0.imageCache = imageCache
 			$0.dataLoader = dataLoader
-			$0.dataCachePolicy = .automatic
+			// Each icon is downloaded once, whatever sizes it's shown at
+			$0.dataCachePolicy = .storeOriginalData
 			$0.isStoringPreviewsInMemoryCache = false
 		}
 		

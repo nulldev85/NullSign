@@ -15,7 +15,8 @@ import NimbleExtensions
 /// identity, search and scope, app cards), on NullSign's library behavior
 /// (reordering, batch sign/install/delete, update routing, install queue).
 struct LibraryView: View {
-    @ObservedObject private var tabSelection = TabSelectionObserver.shared
+    /// Watching the observer itself would redraw everything on every tab switch.
+    @State private var _highlightedUUID: String?
     @ObservedObject private var _updateChecker = AppUpdateChecker.shared
     @ObservedObject private var _selfUpdate = SelfUpdateManager.shared
     @ObservedObject private var _installQueue = InstallQueue.shared
@@ -335,7 +336,10 @@ struct LibraryView: View {
             .onAppear {
                 scrollProxy = proxy
             }
-            .onChange(of: tabSelection.highlightedAppUUID) { newUUID in
+            .onReceive(TabSelectionObserver.shared.$highlightedAppUUID) { uuid in
+                if uuid != _highlightedUUID { _highlightedUUID = uuid }
+            }
+            .onChange(of: _highlightedUUID) { newUUID in
                 if let uuid = newUUID {
                     withAnimation(.easeInOut(duration: 0.5)) {
                         proxy.scrollTo(uuid, anchor: .center)
@@ -529,7 +533,7 @@ struct LibraryView: View {
             selectedInfoAppPresenting: $_selectedInfoAppPresenting,
             selectedSigningAppPresenting: $_selectedSigningAppPresenting,
             selectedAppUUIDs: $_selectedAppUUIDs,
-            isHighlighted: app.uuid == tabSelection.highlightedAppUUID,
+            isHighlighted: app.uuid == _highlightedUUID,
             isInstalled: _isInstalled(app),
             prefersOpenAction: prefersOpenAction,
             update: _showsUpdates || _selectedScope == .updates ? _update(for: app) : nil,

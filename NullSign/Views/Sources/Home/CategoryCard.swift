@@ -66,17 +66,44 @@ struct CategoryCard: View {
 	}
 
 	private func _icons(_ category: AppCategory) -> [CardIcon] {
-		(_shelf(category)?.top ?? []).compactMap { entry in
-			CardIcon(
-				url: entry.app.iconURL,
-				relativeTo: entry.sourceURL,
-				fallbackAssetName: SourceBundledIcon.assetName(forBundleIdentifier: entry.app.id)
-			)
-		}
+		(_shelf(category)?.top ?? []).compactMap(\.icon)
 	}
 
 	private func _shelf(_ category: AppCategory) -> AppShelf? {
 		shelves.first { $0.category == category }
+	}
+}
+
+extension AppShelf.Entry {
+	/// For the color of the card it's on
+	var icon: CardIcon? {
+		CardIcon(
+			url: app.iconURL,
+			relativeTo: sourceURL,
+			fallbackAssetName: SourceBundledIcon.assetName(forBundleIdentifier: app.id)
+		)
+	}
+}
+
+// MARK: - Recently updated
+struct RecentAppsCard: View {
+	let entries: [AppShelf.Entry]
+	let onOpenApp: (AppShelf.Entry) -> Void
+
+	@ObservedObject private var _colors = IconColors.shared
+
+	var body: some View {
+		let icons = entries.compactMap(\.icon)
+
+		VStack(spacing: 0) {
+			ForEach(entries) { entry in
+				AppShelfRow(entry: entry, showsDivider: entry.id != entries.last?.id) { onOpenApp(entry) }
+			}
+		}
+		.padding(.horizontal, FolderCardMetrics.padding)
+		.padding(.vertical, 6)
+		.folderCardSurface(_colors.palette(for: icons))
+		.loadsIconColors([icons])
 	}
 }
 
@@ -86,7 +113,7 @@ struct AppShelfRow: View {
 	let showsDivider: Bool
 	let onOpen: () -> Void
 
-	private let _iconSize: CGFloat = 48
+	static let iconSize: CGFloat = 48
 
 	var body: some View {
 		HStack(spacing: 12) {
@@ -95,7 +122,7 @@ struct AppShelfRow: View {
 					SourceRemoteIcon(
 						url: entry.app.iconURL,
 						relativeTo: entry.sourceURL,
-						size: _iconSize,
+						size: Self.iconSize,
 						fallbackAssetName: SourceBundledIcon.assetName(forBundleIdentifier: entry.app.id)
 					)
 					VStack(alignment: .leading, spacing: 2) {
@@ -120,7 +147,7 @@ struct AppShelfRow: View {
 		.overlay(alignment: .bottom) {
 			if showsDivider {
 				FolderCardDivider()
-					.padding(.leading, _iconSize + 12)
+					.padding(.leading, Self.iconSize + 12)
 			}
 		}
 		.contextMenu {

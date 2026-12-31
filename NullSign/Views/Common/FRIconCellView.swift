@@ -28,6 +28,7 @@ struct FRIconCellView: View {
 						standardIcon
 					}
 				}
+				.processors(RowIcon.processors(size: size))
 			} else {
 				standardIcon
 			}

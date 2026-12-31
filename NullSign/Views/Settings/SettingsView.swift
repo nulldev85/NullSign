@@ -48,7 +48,7 @@ struct SettingsView: View {
                             _isCertificatesPresenting = true
                         }
 
-                        FolderCard(tabs: Tab.allCases, selection: $_tab) { tab in
+                        FolderCard(tabs: Tab.allCases, selection: $_tab, icons: { $0.icons }) { tab in
                             switch tab {
                             case .signing: _signingRows
                             case .app: _appRows
@@ -179,6 +179,18 @@ extension SettingsView {
             case .maintenance: "wrench.and.screwdriver"
             case .about: "info.circle"
             }
+        }
+
+        /// The ones on its rows below, which color the card.
+        var icons: [CardIcon] {
+            let symbols = switch self {
+            case .signing: ["checkmark.seal", "signature", "puzzlepiece.extension", "arrow.down.app", "appletv.fill"]
+            case .app: ["circle.lefthalf.filled", "square.stack.3d.up", "externaldrive.connected.to.line.below", "arrow.down.circle", "bell.badge", "hand.raised", "arrow.triangle.2.circlepath"]
+            case .files: ["shippingbox", "externaldrive.badge.wifi", "folder"]
+            case .maintenance: ["internaldrive", "clock", "list.bullet", "clock.arrow.circlepath", "trash"]
+            case .about: ["info.circle", "exclamationmark.bubble", "safari"]
+            }
+            return symbols.map { CardIcon(systemImage: $0) }
         }
     }
 }

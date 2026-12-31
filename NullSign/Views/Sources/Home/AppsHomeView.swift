@@ -71,14 +71,7 @@ struct AppsHomeView: View {
 			}
 			.padding(.horizontal, 4)
 
-			VStack(spacing: 0) {
-				ForEach(recent) { entry in
-					AppShelfRow(entry: entry, showsDivider: entry.id != recent.last?.id) { onOpenApp(entry) }
-				}
-			}
-			.padding(.horizontal, 16)
-			.padding(.vertical, 6)
-			.nullSignSurface()
+			RecentAppsCard(entries: recent, onOpenApp: onOpenApp)
 		}
 	}
 }

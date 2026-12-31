@@ -114,43 +114,50 @@ extension Storage {
 	}
 }
 
-// MARK: - NullSign's own source
+// MARK: - Sources NullSign comes with
 extension Storage {
 	/// Null's Apps: NullSign itself, Lineup and Lineup tvOS.
 	static let nullSignSourceURL = URL(string: "https://raw.githubusercontent.com/nulldev85/AppSource/main/apps.json")!
+	/// FastSign's source, with thousands of apps.
+	static let fastSignSourceURL = URL(string: "https://fastsign.dev/repo.json")!
 
-	/// NullSign comes with its own source, added once on first launch. If it's
-	/// already there (NullSign 1.x saved it under its URL, lowercased) nothing
-	/// is added, and once someone removes it, it isn't added again.
-	/// Whether Null's Apps is in the library, under its URL or the lowercased
-	/// identifier NullSign 1.x saved it with.
-	func hasNullSignSource() -> Bool {
-		let target = Self.nullSignSourceURL.absoluteString.lowercased()
-		return getSources().contains { source in
-			let identifier = source.identifier?.lowercased()
-			let sourceURL = source.sourceURL?.absoluteString.lowercased()
-				.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-			return identifier == target || sourceURL == target
+	/// Whether a source is in the library, under its URL or the lowercased
+	/// identifier NullSign 1.x saved its own with.
+	func hasSource(at url: URL) -> Bool {
+		func plain(_ text: String?) -> String? {
+			text?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 		}
+		let target = plain(url.absoluteString)
+		return getSources().contains { plain($0.identifier) == target || plain($0.sourceURL?.absoluteString) == target }
 	}
 
-	func addNullSignSourceIfNeeded() {
-		let key = "nullsign.didAddDefaultSource"
+	/// Each is added once. If it's already there nothing is added, and once
+	/// someone removes it, it isn't added again.
+	func addDefaultSourcesIfNeeded() {
+		_addDefaultSource(
+			Self.nullSignSourceURL,
+			key: "nullsign.didAddDefaultSource",
+			name: "Null’s Apps",
+			identifier: Self.nullSignSourceURL.absoluteString,
+			iconURL: URL(string: "https://raw.githubusercontent.com/nulldev85/AppSource/main/icons/source.png")
+		)
+		_addDefaultSource(
+			Self.fastSignSourceURL,
+			key: "nullsign.didAddFastSignSource",
+			name: "Alan's Gigantic Repo",
+			identifier: "dev.fastsign.repo",
+			iconURL: URL(string: "https://fastsign.dev/icon.png")
+		)
+	}
+
+	private func _addDefaultSource(_ url: URL, key: String, name: String, identifier: String, iconURL: URL?) {
 		guard !UserDefaults.standard.bool(forKey: key) else { return }
 		UserDefaults.standard.set(true, forKey: key)
+		guard !hasSource(at: url) else { return }
 
-		guard !hasNullSignSource() else { return }
-
-		let url = Self.nullSignSourceURL
-
-		addSource(
-			url,
-			name: "Null’s Apps",
-			identifier: url.absoluteString,
-			iconURL: URL(string: "https://raw.githubusercontent.com/nulldev85/AppSource/main/icons/source.png")
-		) { error in
+		addSource(url, name: name, identifier: identifier, iconURL: iconURL) { error in
 			if let error {
-				Logger.misc.error("Couldn't add NullSign's source: \(error.localizedDescription)")
+				Logger.misc.error("Couldn't add \(name): \(error.localizedDescription)")
 			}
 		}
 	}

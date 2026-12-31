@@ -93,7 +93,7 @@ final class AppUpdateChecker: ObservableObject {
 
 		let library = NotificationCenter.default
 			.publisher(for: .NSManagedObjectContextObjectsDidChange, object: Storage.shared.context)
-			.filter(Self._touchesLibrary)
+			.filter(Self.touchesLibrary)
 			.map { _ in }
 
 		Publishers.MergeMany(
@@ -252,7 +252,7 @@ final class AppUpdateChecker: ObservableObject {
 		}
 	}
 
-	private static func _touchesLibrary(_ note: Notification) -> Bool {
+	nonisolated static func touchesLibrary(_ note: Notification) -> Bool {
 		[NSInsertedObjectsKey, NSDeletedObjectsKey, NSUpdatedObjectsKey].contains { key in
 			(note.userInfo?[key] as? Set<NSManagedObject>)?.contains { $0 is Signed || $0 is Imported } == true
 		}

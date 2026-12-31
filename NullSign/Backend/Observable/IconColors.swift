@@ -3,13 +3,15 @@
 //  NullSign
 //
 
-import UIKit
+import SwiftUI
 import Combine
 import Nuke
 
 /// An icon on a card, for the card to take its color from
 struct CardIcon {
 	let key: String
+	/// Known without a picture
+	var color: IconColor?
 	let load: @MainActor () async -> UIImage?
 }
 
@@ -26,7 +28,8 @@ final class IconColors: ObservableObject {
 	private init() {}
 
 	func palette(for icons: [CardIcon]) -> FolderPalette {
-		let colors = icons.prefix(Self.limit).compactMap { _colors[$0.key] }
+		let pictures = icons.filter { $0.color == nil }.prefix(Self.limit)
+		let colors = icons.compactMap(\.color) + pictures.compactMap { _colors[$0.key] }
 		return IconColor.card(of: colors).map(FolderPalette.init) ?? .brand
 	}
 
@@ -42,7 +45,7 @@ final class IconColors: ObservableObject {
 	}
 
 	private func _load(_ icons: [CardIcon]) async {
-		let missing = icons.filter { _colors[$0.key] == nil }
+		let missing = icons.filter { $0.color == nil && _colors[$0.key] == nil }
 		guard !missing.isEmpty else { return }
 
 		var tasks: [String: Task<IconColor?, Never>] = [:]
@@ -102,6 +105,14 @@ extension CardIcon {
 		self.init(key: key) { image }
 	}
 
+	/// The colored tile a row gets for a symbol
+	init(systemImage: String, tint: Color? = nil) {
+		var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+		UIColor(tint ?? NullSignStyle.categoryColor(for: systemImage)).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+		let pixel = [red, green, blue, 1].map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
+		self.init(key: systemImage, color: IconColor(pixels: pixel)) { nil }
+	}
+
 	/// From a source, or a file
 	init?(url: URL?) {
 		guard let url else { return nil }
@@ -120,7 +131,7 @@ extension CardIcon {
 		}
 		self.init(key: url.absoluteString) {
 			if let image = SourceAssetURL.inlineImage(from: url) { return image }
-			let image = try? await ImagePipeline.shared.image(for: LazyImageIcon.request(for: url, referer: source))
+			let image = try? await ImagePipeline.shared.image(for: LazyImageIcon.request(for: url, referer: source, size: AppShelfRow.iconSize))
 			return image ?? fallback()
 		}
 	}

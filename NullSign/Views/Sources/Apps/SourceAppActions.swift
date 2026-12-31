@@ -4,6 +4,8 @@
 //
 
 import SwiftUI
+import Combine
+import CoreData
 import AltSourceKit
 
 struct LibraryCopy: Equatable {
@@ -15,6 +17,60 @@ struct LibraryCopy: Equatable {
 
 	@MainActor var app: AppInfoPresentable? { Storage.shared.app(withUuid: uuid) }
 	var downloadTitle: String { .localized(isSameFile ? "Download Again" : "Download") }
+}
+
+/// What's in the library, read once. Every app in a source looks itself up here.
+@MainActor
+final class LibraryIndex {
+	static let shared = LibraryIndex()
+
+	struct Entry {
+		let uuid: String
+		/// Lowercased
+		let name: String?
+		let identifier: String?
+		let originalIdentifier: String?
+		let version: String
+		let isSigned: Bool
+		let origin: AppOrigin?
+	}
+
+	let changed = PassthroughSubject<Void, Never>()
+	private var _entries: [Entry]?
+	private var _changes: Set<AnyCancellable> = []
+
+	var entries: [Entry] {
+		if let _entries { return _entries }
+		let origins = AppOrigins.shared.all
+		let entries = Storage.shared.getAllApps().compactMap { app -> Entry? in
+			guard let uuid = app.uuid else { return nil }
+			return Entry(
+				uuid: uuid,
+				name: app.name?.lowercased(),
+				identifier: app.identifier,
+				originalIdentifier: app.originalIdentifier,
+				version: app.version ?? "",
+				isSigned: app.isSigned,
+				origin: origins[uuid]
+			)
+		}
+		_entries = entries
+		return entries
+	}
+
+	private init() {
+		NotificationCenter.default
+			.publisher(for: .NSManagedObjectContextObjectsDidChange, object: Storage.shared.context)
+			.filter(AppUpdateChecker.touchesLibrary)
+			.map { _ in }
+			.merge(with: NotificationCenter.default.publisher(for: AppOrigins.didChange).map { _ in })
+			.receive(on: DispatchQueue.main)
+			.sink { [weak self] in
+				self?._entries = nil
+				self?.changed.send()
+			}
+			.store(in: &_changes)
+	}
 }
 
 @MainActor
@@ -47,20 +103,18 @@ enum SourceAppActions {
 	}
 
 	static func libraryCopy(of app: ASRepository.App) -> LibraryCopy? {
-		let origins = AppOrigins.shared.all
 		let name = app.currentName.lowercased()
 
-		let copies = Storage.shared.getAllApps().compactMap { item -> LibraryCopy? in
-			guard let uuid = item.uuid else { return nil }
-			let origin = origins[uuid]
+		let copies = LibraryIndex.shared.entries.compactMap { item -> LibraryCopy? in
+			let origin = item.origin
 			let isSameFile = origin?.downloadURL != nil && origin?.downloadURL == app.currentDownloadUrl
 			let isSameApp = app.id.map { !$0.isEmpty && ($0 == item.originalIdentifier || $0 == item.identifier || (app.bundleID == nil && $0 == origin?.appID)) } ?? false
-			guard isSameFile || isSameApp || item.name?.lowercased() == name else { return nil }
+			guard isSameFile || isSameApp || item.name == name else { return nil }
 			return LibraryCopy(
-				uuid: uuid,
+				uuid: item.uuid,
 				isSigned: item.isSigned,
-				isOffloaded: AppOffload.shared.contains(item),
-				version: AppUpdateChecker.installedVersion(source: origin?.version, bundle: item.version ?? ""),
+				isOffloaded: AppOffload.shared.contains(uuid: item.uuid),
+				version: AppUpdateChecker.installedVersion(source: origin?.version, bundle: item.version),
 				isSameFile: isSameFile
 			)
 		}

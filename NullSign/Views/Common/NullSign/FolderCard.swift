@@ -28,7 +28,7 @@ struct FolderPalette: Equatable {
 		glow = card.glow
 	}
 
-	/// NullSign's own icon, for cards without any and until theirs are there
+	/// NullSign's own icon, for empty cards and until the icons of others are there
 	static let brand = FolderPalette(.init(tint: 0x2D5A75, base: 0x132028, glow: 0x1F3F52))
 
 	var base: Color { Color(uiColor: Self.color(_base)) }
@@ -61,6 +61,13 @@ struct FolderCardStyle: Equatable {
 	init<Tab: FolderTab>(tabs: [Tab], selection: Tab, palette: FolderPalette) {
 		index = tabs.firstIndex(of: selection) ?? 0
 		count = max(tabs.count, 1)
+		self.palette = palette
+	}
+
+	/// A card without tabs, lit from its top left corner
+	init(palette: FolderPalette) {
+		index = 0
+		count = 4
 		self.palette = palette
 	}
 
@@ -465,6 +472,19 @@ private struct FolderCardBottomShape: Shape {
 
 // MARK: - Colors
 extension View {
+	/// The look of a folder card, for one without tabs
+	func folderCardSurface(_ palette: FolderPalette) -> some View {
+		let shape = RoundedRectangle(cornerRadius: FolderCardMetrics.cornerRadius, style: .continuous)
+		return background {
+			FolderCardFill(style: FolderCardStyle(palette: palette))
+				.animation(.easeOut(duration: 0.25), value: palette)
+				.clipShape(shape)
+				.overlay { shape.stroke(FolderCardFill.outline, lineWidth: 1) }
+				.allowsHitTesting(false)
+				.accessibilityHidden(true)
+		}
+	}
+
 	/// Reads the icons of every tab of a card ahead of time, one group per tab
 	func loadsIconColors(_ groups: [[CardIcon]]) -> some View {
 		task(id: groups.map { $0.prefix(IconColors.limit).map(\.key) }) { await IconColors.shared.load(groups) }

@@ -86,7 +86,7 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
     func animateTableView(_ tableView: UITableView, context: Context) {
         tableView.alpha = 0
         
-        UIView.transition(with: tableView, duration: 0.5, options: [.transitionCrossDissolve], animations: {
+        UIView.transition(with: tableView, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction], animations: {
             tableView.alpha = 1
         }, completion: { _ in
             context.coordinator.onUIReady?()

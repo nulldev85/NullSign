@@ -188,7 +188,8 @@ struct SourceAppsView: View {
         .onChange(of: viewModel.isFinished, perform: handleViewModelFinished)
         .onChange(of: _sortOption, perform: handleSortOptionChange)
         .onChange(of: appNavigationManager.pendingAppNavigation, perform: handlePendingNavigation)
-        .onChange(of: _sources, perform: handleSourcesChange)
+        // The version stands in for the sources, comparing those goes through every app
+        .onChange(of: _sourcesVersion) { _ in handleSourcesChange(_sources) }
         .onChange(of: _uiReadyForNavigation, perform: handleUIReadyChange)
         .onChange(of: _collections.hiddenApps) { _ in _load() }
         .onChange(of: _showsHiddenApps) { _ in _load() }
@@ -491,6 +492,14 @@ struct SourceAppsView: View {
         _loadGeneration += 1
         let generation = _loadGeneration
 
+        // Nothing to leave out, so there's nothing to wait for
+        if hidden.isEmpty, favorites == nil, category == nil {
+            _sources = repositories
+            _sourcesVersion += 1
+            isLoading = false
+            return
+        }
+
         Task { @MainActor in
             let loadedSources = await Task.detached(priority: .userInitiated) {
                 let visible = SourceCollections.visible(repositories, hidden: hidden, favorites: favorites)
@@ -511,6 +520,10 @@ struct SourceAppsView: View {
         let source: ASRepository
         let app: ASRepository.App
         let id: String = UUID().uuidString
+
+        // A push compares and hashes this. Without these it goes through every app of the source.
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 }
 

@@ -42,7 +42,7 @@ struct SourceAppsDetailView: View {
 							if let image = state.image {
 								image.appIconStyle(size: 111, isCircle: false)
 							} else {
-								standardIcon
+								(RowIcon.cached(iconURL) ?? Image("App_Unknown")).appIconStyle(size: 111, isCircle: false)
 							}
 						}
 					} else {

@@ -154,7 +154,21 @@ extension AppShelves {
 	/// name and bundle ID come up a lot
 	private struct Classifier {
 		typealias Result = (match: AppClassifier.Match, identity: Set<String>)
-		private var _known: [String: Result] = [:]
+		/// Opening a category sorts the same apps the card just did
+		private final class Memory: @unchecked Sendable {
+			private let _lock = NSLock()
+			private var _results: [String: Result] = [:]
+
+			var results: [String: Result] {
+				get { _lock.withLock { _results } }
+				set { _lock.withLock { if newValue.count > _results.count { _results = newValue } } }
+			}
+		}
+
+		private static let _memory = Memory()
+		private var _known = Classifier._memory.results
+
+		func save() { Self._memory.results = _known }
 
 		mutating func classify(_ app: ASRepository.App) -> Result {
 			let key = "\(app.id ?? "")|\(app.name ?? "")|\(app.category ?? "")"
@@ -174,6 +188,7 @@ extension AppShelves {
 
 	nonisolated static func filter(_ repositories: [ASRepository], to category: AppCategory) -> [ASRepository] {
 		var classifier = Classifier()
+		defer { classifier.save() }
 		return repositories.compactMap { repository in
 			var filtered = repository
 			filtered.apps = repository.apps.filter { classifier.classify($0).match.category == category }
@@ -183,6 +198,7 @@ extension AppShelves {
 
 	nonisolated private static func _sort(_ catalogs: [Catalog], hidden: Set<String>) -> (shelves: [AppShelf], recent: [AppShelf.Entry]) {
 		var classifier = Classifier()
+		defer { classifier.save() }
 		var counts: [AppCategory: Int] = [:]
 		var listings: [Listing?] = []
 		var indexes: [String: Int] = [:]

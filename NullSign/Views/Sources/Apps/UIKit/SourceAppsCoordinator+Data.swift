@@ -89,7 +89,7 @@ extension SourceAppsTableRepresentableView.Coordinator {
                     return
                 }
 
-                UIView.transition(with: tableView, duration: 0.3, options: [.transitionCrossDissolve], animations: {
+                UIView.transition(with: tableView, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction], animations: {
                     tableView.reloadData()
                 }) { [weak self] _ in
                     self?.onUIReady?()

@@ -22,6 +22,8 @@ final class AppOffload: ObservableObject {
 		app.uuid.map(_uuids.contains) ?? false
 	}
 
+	func contains(uuid: String) -> Bool { _uuids.contains(uuid) }
+
 	nonisolated static func requireFiles(of app: AppInfoPresentable) throws {
 		guard let uuid = app.uuid, UserDefaults.standard.stringArray(forKey: key)?.contains(uuid) == true else { return }
 		throw OffloadedError()
