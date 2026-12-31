@@ -250,7 +250,8 @@ struct LazyImageIcon: View {
 	var placeholderSystemImage: String = "shippingbox"
 	var fallbackAssetName: String? = nil
 
-	private var request: ImageRequest {
+	/// Also used to read an icon's color, so that finds the same picture in the cache
+	static func request(for url: URL, referer: URL?) -> ImageRequest {
 		var urlRequest = URLRequest(url: url)
 		urlRequest.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
 		urlRequest.setValue(
@@ -268,7 +269,7 @@ struct LazyImageIcon: View {
 	}
 
 	var body: some View {
-		LazyImage(request: request) { state in
+		LazyImage(request: Self.request(for: url, referer: referer)) { state in
 			if let image = state.image {
 				image.appIconStyle(size: size, isCircle: false, background: NullSignStyle.raisedPanel)
 			} else if let fallbackAssetName {

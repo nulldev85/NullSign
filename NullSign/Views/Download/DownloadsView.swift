@@ -17,6 +17,7 @@ struct DownloadsView: View {
 	@State private var _editMode = EditMode.inactive
 	@State private var _selection = Set<String>()
 	@State private var _isAddingURL = false
+	@ObservedObject private var _colors = IconColors.shared
 	/// Asking the library for this is a fetch, too slow for every redraw
 	@State private var _library: Set<String> = []
 
@@ -80,15 +81,6 @@ private extension DownloadsView {
 			case .failed: "exclamationmark.triangle"
 			}
 		}
-
-		var palette: FolderPalette {
-			switch self {
-			case .all: .blue
-			case .active: .violet
-			case .finished: .forest
-			case .failed: .ruby
-			}
-		}
 	}
 
 	/// Everything on the card, top to bottom
@@ -150,6 +142,22 @@ private extension DownloadsView {
 		}
 	}
 
+	/// The top of each tab. Searching doesn't change these, or the color would
+	/// follow along with every letter.
+	func _icons(_ filter: Filter) -> [CardIcon] {
+		let limit = IconColors.limit
+		let active = _manager.downloads.prefix(limit).compactMap { CardIcon(url: $0.iconURL) }
+		func records(failed: Bool) -> [CardIcon] {
+			_history.records.lazy.filter { $0.failed == failed }.prefix(limit).map { CardIcon(record: $0) }
+		}
+		switch filter {
+		case .all: return Array((active + records(failed: true) + records(failed: false)).prefix(limit))
+		case .active: return active
+		case .finished: return records(failed: false)
+		case .failed: return records(failed: true)
+		}
+	}
+
 	var _rows: [Row] {
 		var rows: [Row] = []
 
@@ -176,12 +184,13 @@ private extension DownloadsView {
 	var _card: some View {
 		let rows = _rows
 		let places = FolderCardRows(heights: rows.map(\.height))
-		let style = FolderCardStyle(tabs: Filter.allCases, selection: _filter)
+		let style = FolderCardStyle(tabs: Filter.allCases, selection: _filter, palette: _colors.palette(for: _icons(_filter)))
 
 		FolderCardHeader(tabs: Filter.allCases, selection: $_filter, count: _count) { filter in
 			FolderCardDetail(text: _count(filter).formatted())
 		}
 		.folderCardHeader(style, rows: places)
+		.loadsIconColors(Filter.allCases.map(_icons))
 
 		ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
 			_rowView(row, isLastOfGroup: _endsGroup(rows, at: index), style: style, place: places[index])

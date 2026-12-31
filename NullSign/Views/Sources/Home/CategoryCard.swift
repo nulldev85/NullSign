@@ -32,18 +32,6 @@ extension AppCategory: FolderTab {
 		case .tools: "wrench.and.screwdriver"
 		}
 	}
-
-	var palette: FolderPalette {
-		switch self {
-		case .social: .plum
-		case .video: .ruby
-		case .photo: .purple
-		case .games: .blue
-		case .health: .violet
-		case .learning: .rose
-		case .tools: .navy
-		}
-	}
 }
 
 // MARK: - Card
@@ -54,7 +42,7 @@ struct CategoryCard: View {
 	let onOpenApp: (AppShelf.Entry) -> Void
 
 	var body: some View {
-		FolderCard(tabs: shelves.map(\.category), selection: $selection) { category in
+		FolderCard(tabs: shelves.map(\.category), selection: $selection, icons: _icons) { category in
 			let top = _shelf(category)?.top ?? []
 			ForEach(top) { entry in
 				AppShelfRow(entry: entry, showsDivider: entry.id != top.last?.id) { onOpenApp(entry) }
@@ -74,6 +62,16 @@ struct CategoryCard: View {
 			}
 			.buttonStyle(.plain)
 			.fixedSize()
+		}
+	}
+
+	private func _icons(_ category: AppCategory) -> [CardIcon] {
+		(_shelf(category)?.top ?? []).compactMap { entry in
+			CardIcon(
+				url: entry.app.iconURL,
+				relativeTo: entry.sourceURL,
+				fallbackAssetName: SourceBundledIcon.assetName(forBundleIdentifier: entry.app.id)
+			)
 		}
 	}
 

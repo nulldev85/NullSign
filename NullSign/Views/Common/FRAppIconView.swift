@@ -120,6 +120,27 @@ private func looseIcon(in bundleURL: URL, files: [String]) -> UIImage? {
 	return nil
 }
 
+extension CardIcon {
+	/// As `FRAppIconView` shows it
+	@MainActor
+	init(app: AppInfoPresentable) {
+		let defaults = UserDefaults.standard
+		let isTinted = defaults.bool(forKey: "Feather.shouldTintIcons")
+		// NullSign is always dark
+		let isStyled = isTinted || defaults.bool(forKey: "Feather.shouldChangeIconsBasedOffStyle")
+		let tint = isTinted ? defaults.string(forKey: "Feather.userTintColor") ?? "" : ""
+
+		self.init(key: "\(app.uuid ?? "")-\(isStyled)-\(tint)") {
+			guard let bundleURL = FRIconCache.shared.bundleURL(for: app) else { return nil }
+			return await FRIconRenderer.shared.render(
+				bundleURL: bundleURL,
+				styled: isStyled,
+				isPad: UIDevice.current.userInterfaceIdiom == .pad
+			)
+		}
+	}
+}
+
 @MainActor
 final class FRAppIconLoader: ObservableObject {
 	@Published private(set) var image: UIImage?

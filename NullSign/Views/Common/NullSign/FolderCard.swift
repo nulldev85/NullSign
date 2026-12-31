@@ -12,21 +12,24 @@ import NimbleExtensions
 protocol FolderTab: Hashable {
 	var title: String { get }
 	var systemImage: String { get }
-	var palette: FolderPalette { get }
 }
 
+/// What a card is colored with, see `IconColors`.
 /// Plain numbers, so comparing two is free and they can name a cached picture
 struct FolderPalette: Equatable {
 	let tint: UInt32
 	fileprivate let _base: UInt32
-	/// The far corner, a hint of another tab's color
+	/// The far corner, the next color its icons have
 	let glow: UInt32
 
-	private init(_ tint: UInt32, _ base: UInt32, _ glow: UInt32) {
-		self.tint = tint
-		self._base = base
-		self.glow = glow
+	init(_ card: IconColor.Card) {
+		tint = card.tint
+		_base = card.base
+		glow = card.glow
 	}
+
+	/// NullSign's own icon, for cards without any and until theirs are there
+	static let brand = FolderPalette(.init(tint: 0x2D5A75, base: 0x132028, glow: 0x1F3F52))
 
 	var base: Color { Color(uiColor: Self.color(_base)) }
 
@@ -38,16 +41,6 @@ struct FolderPalette: Equatable {
 			alpha: alpha
 		)
 	}
-
-	static let plum = FolderPalette(0x6E3560, 0x26141F, 0x4A1A1C)
-	static let ruby = FolderPalette(0x733237, 0x2A1416, 0x3B183C)
-	static let purple = FolderPalette(0x5E3870, 0x241628, 0x1F2B59)
-	static let blue = FolderPalette(0x374A87, 0x171D3A, 0x36204F)
-	static let violet = FolderPalette(0x4C4080, 0x1D1934, 0x43203F)
-	static let rose = FolderPalette(0x73323F, 0x2A1416, 0x3A1B40)
-	static let navy = FolderPalette(0x354883, 0x161C35, 0x352046)
-	static let forest = FolderPalette(0x2B6350, 0x12261F, 0x1B3252)
-	static let amber = FolderPalette(0x754C2B, 0x2A1C13, 0x4A1C22)
 }
 
 enum FolderCardMetrics {
@@ -65,10 +58,10 @@ struct FolderCardStyle: Equatable {
 	let count: Int
 	let palette: FolderPalette
 
-	init<Tab: FolderTab>(tabs: [Tab], selection: Tab) {
+	init<Tab: FolderTab>(tabs: [Tab], selection: Tab, palette: FolderPalette) {
 		index = tabs.firstIndex(of: selection) ?? 0
 		count = max(tabs.count, 1)
-		palette = selection.palette
+		self.palette = palette
 	}
 
 	var center: CGFloat { (CGFloat(index) + 0.5) / CGFloat(count) }
@@ -81,8 +74,12 @@ struct FolderCard<Tab: FolderTab, Trailing: View, Content: View>: View {
 	let tabs: [Tab]
 	@Binding var selection: Tab
 	var needsAttention: (Tab) -> Bool = { _ in false }
+	/// The app icons on a tab, which color the card
+	var icons: (Tab) -> [CardIcon] = { _ in [] }
 	@ViewBuilder let content: (Tab) -> Content
 	@ViewBuilder let trailing: (Tab) -> Trailing
+
+	@ObservedObject private var _colors = IconColors.shared
 
 	var body: some View {
 		// The saved tab can be one that isn't there this time
@@ -99,7 +96,8 @@ struct FolderCard<Tab: FolderTab, Trailing: View, Content: View>: View {
 			.padding(.horizontal, FolderCardMetrics.padding)
 			.padding(.vertical, 6)
 		}
-		.background { FolderCardTop(style: FolderCardStyle(tabs: tabs, selection: current)) }
+		.background { FolderCardTop(style: FolderCardStyle(tabs: tabs, selection: current, palette: _colors.palette(for: icons(current)))) }
+		.loadsIconColors(tabs.map(icons))
 	}
 }
 
@@ -108,9 +106,10 @@ extension FolderCard where Trailing == EmptyView {
 		tabs: [Tab],
 		selection: Binding<Tab>,
 		needsAttention: @escaping (Tab) -> Bool = { _ in false },
+		icons: @escaping (Tab) -> [CardIcon] = { _ in [] },
 		@ViewBuilder content: @escaping (Tab) -> Content
 	) {
-		self.init(tabs: tabs, selection: selection, needsAttention: needsAttention, content: content) { _ in EmptyView() }
+		self.init(tabs: tabs, selection: selection, needsAttention: needsAttention, icons: icons, content: content) { _ in EmptyView() }
 	}
 }
 
@@ -364,6 +363,8 @@ private struct FolderCardTop: View {
 	var body: some View {
 		let shape = FolderTabShape(index: _position, count: style.count, isOpen: isOpen)
 		FolderCardFill(style: style, below: below)
+			// In a list the rows change color without it, so this does too
+			.animation(isOpen ? nil : .easeOut(duration: 0.25), value: style.palette)
 			.clipShape(shape)
 			.overlay {
 				shape.stroke(FolderCardFill.outline, lineWidth: 1)
@@ -459,6 +460,14 @@ private struct FolderCardBottomShape: Shape {
 		path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: radius)
 		path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
 		return path
+	}
+}
+
+// MARK: - Colors
+extension View {
+	/// Reads the icons of every tab of a card ahead of time, one group per tab
+	func loadsIconColors(_ groups: [[CardIcon]]) -> some View {
+		task(id: groups.map { $0.prefix(IconColors.limit).map(\.key) }) { await IconColors.shared.load(groups) }
 	}
 }
 

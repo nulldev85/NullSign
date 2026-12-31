@@ -180,16 +180,6 @@ extension SettingsView {
             case .about: "info.circle"
             }
         }
-
-        var palette: FolderPalette {
-            switch self {
-            case .signing: .violet
-            case .app: .blue
-            case .files: .amber
-            case .maintenance: .ruby
-            case .about: .forest
-            }
-        }
     }
 }
 

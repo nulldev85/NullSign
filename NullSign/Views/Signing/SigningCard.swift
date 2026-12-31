@@ -30,15 +30,6 @@ struct SigningCard: View {
 			case .advanced: "gearshape"
 			}
 		}
-
-		var palette: FolderPalette {
-			switch self {
-			case .app: .plum
-			case .certificate: .forest
-			case .tweaks: .violet
-			case .advanced: .blue
-			}
-		}
 	}
 
 	let app: AppInfoPresentable
@@ -89,6 +80,11 @@ struct SigningCard: View {
 		options.tweakInjections?.filter(\.enabled).count ?? 0
 	}
 
+	/// The whole card takes the color of the app that's being signed
+	private var _icon: CardIcon {
+		appIcon.map { CardIcon($0, key: "custom-\($0.hash)") } ?? CardIcon(app: app)
+	}
+
 	/// A problem on a closed tab would otherwise go unseen
 	private func _needsAttention(_ tab: Tab) -> Bool {
 		switch tab {
@@ -100,7 +96,7 @@ struct SigningCard: View {
 
 	// MARK: Body
 	var body: some View {
-		FolderCard(tabs: _tabs, selection: $_tab, needsAttention: _needsAttention) { tab in
+		FolderCard(tabs: _tabs, selection: $_tab, needsAttention: _needsAttention, icons: { _ in [_icon] }) { tab in
 			switch tab {
 			case .app: _appRows
 			case .certificate: _certificateRows

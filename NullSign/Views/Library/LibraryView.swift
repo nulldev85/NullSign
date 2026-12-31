@@ -20,6 +20,7 @@ struct LibraryView: View {
     @ObservedObject private var _selfUpdate = SelfUpdateManager.shared
     @ObservedObject private var _installQueue = InstallQueue.shared
     @ObservedObject private var _installedTracker = InstalledAppsTracker.shared
+    @ObservedObject private var _iconColors = IconColors.shared
     @Environment(\.scenePhase) private var _scenePhase
     @State private var _selfUpdateNotes: SelfUpdateRelease?
     @AppStorage("NullSign.libraryShowsUpdates") private var _showsUpdates = true
@@ -357,6 +358,8 @@ struct LibraryView: View {
         let tabs: [Scope]
         /// Counted once here, the card needs them in a few places.
         let counts: [Scope: Int]
+        /// The top of every tab, for the card's color.
+        let icons: [Scope: [CardIcon]]
 
         var recordsStart: Int { installed.count }
         var signedStart: Int { installed.count + records.count + (_hasSignedLabel ? 1 : 0) }
@@ -366,7 +369,7 @@ struct LibraryView: View {
         private var _hasSignedLabel: Bool { isLabeled && !signed.isEmpty }
         private var _hasImportedLabel: Bool { isLabeled && !imported.isEmpty }
 
-        init(installed: [AnyApp], records: [InstalledAppRecord], signed: [Signed], imported: [Imported], isLabeled: Bool, tabs: [Scope], counts: [Scope: Int]) {
+        init(installed: [AnyApp], records: [InstalledAppRecord], signed: [Signed], imported: [Imported], isLabeled: Bool, tabs: [Scope], counts: [Scope: Int], icons: [Scope: [CardIcon]]) {
             self.installed = installed
             self.records = records
             self.signed = signed
@@ -374,6 +377,7 @@ struct LibraryView: View {
             self.isLabeled = isLabeled
             self.tabs = tabs
             self.counts = counts
+            self.icons = icons
 
             func section(_ count: Int) -> [CGFloat] {
                 guard count > 0 else { return [] }
@@ -402,18 +406,55 @@ struct LibraryView: View {
                 .signed: _signedApps.count,
                 .imported: _importedApps.count,
                 .updates: updateCount
-            ]
+            ],
+            icons: _icons
         )
+    }
+
+    /// Searching doesn't change these, or the color would follow along with every letter.
+    private var _icons: [Scope: [CardIcon]] {
+        let limit = IconColors.limit
+        let signed = _sorted(Array(_signedApps)).map { $0 as AppInfoPresentable }
+        let imported = _sorted(Array(_importedApps)).map { $0 as AppInfoPresentable }
+        let all = signed + imported
+
+        func icons(_ apps: [AppInfoPresentable]) -> [CardIcon] {
+            apps.prefix(limit).map { CardIcon(app: $0) }
+        }
+
+        var seen: Set<String> = []
+        // The card shows these unsorted.
+        let library: [AppInfoPresentable] = _signedApps.map { $0 as AppInfoPresentable }
+            + _importedApps.map { $0 as AppInfoPresentable }
+        let installed = library.filter { app in
+            guard let id = app.identifier, _installedTracker.isInstalled(id) else { return false }
+            return seen.insert(id).inserted
+        }
+        let libraryIDs = Set(library.compactMap(\.identifier))
+        let records = _installedTracker.records.filter { !libraryIDs.contains($0.bundleID) }.prefix(limit).map { record in
+            CardIcon(key: "installed-\(record.bundleID)-\(record.installedAt.timeIntervalSince1970)") {
+                InstalledAppsTracker.shared.iconImage(for: record.bundleID)
+            }
+        }
+
+        return [
+            .all: icons(all),
+            .installed: Array((icons(installed) + records).prefix(limit)),
+            .signed: icons(signed),
+            .imported: icons(imported),
+            .updates: icons(all.filter { _update(for: $0) != nil })
+        ]
     }
 
     @ViewBuilder
     private func _card(_ content: CardContent) -> some View {
-        let style = FolderCardStyle(tabs: content.tabs, selection: _selectedScope)
+        let style = FolderCardStyle(tabs: content.tabs, selection: _selectedScope, palette: _iconColors.palette(for: content.icons[_selectedScope] ?? []))
 
         FolderCardHeader(tabs: content.tabs, selection: $_selectedScope, count: { content.counts[$0] }) { scope in
             FolderCardDetail(text: _detail(content.counts[scope] ?? 0))
         }
         .folderCardHeader(style, rows: content.rows)
+        .loadsIconColors(content.tabs.map { content.icons[$0] ?? [] })
         .moveDisabled(true)
 
         ForEach(Array(content.installed.enumerated()), id: \.element.id) { index, entry in
@@ -858,16 +899,6 @@ extension LibraryView {
             case .signed: "signature"
             case .imported: "square.and.arrow.down"
             case .updates: "arrow.down.circle"
-            }
-        }
-
-        var palette: FolderPalette {
-            switch self {
-            case .all: .plum
-            case .installed: .forest
-            case .signed: .violet
-            case .imported: .blue
-            case .updates: .amber
             }
         }
     }
