@@ -254,9 +254,9 @@ enum RowIcon {
 
 	/// The copy from the list an app was opened from
 	@MainActor
-	static func cached(_ url: URL) -> Image? {
+	static func cached(_ url: URL) -> UIImage? {
 		let request = ImageRequest(url: url, processors: processors(size: _width))
-		return ImagePipeline.shared.cache.cachedImage(for: request, caches: .memory).map { Image(uiImage: $0.image) }
+		return ImagePipeline.shared.cache.cachedImage(for: request, caches: .memory)?.image
 	}
 }
 
