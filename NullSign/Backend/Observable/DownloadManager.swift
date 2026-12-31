@@ -828,15 +828,9 @@ class DownloadManager: NSObject, ObservableObject {
 	}
 
 	private func autoSignOrFinish(_ app: AppInfoPresentable, for download: Download) {
-		let action = download.action ?? .current
-		guard action != .keep else {
-			if isAppInBackground { send(.finished, for: download, status: .localized("Added to Library")) }
-			finishImport(of: download, app: app)
-			return
-		}
-
 		// An update for a signed app: sign it like that app and install it
-		// over it, as NullSign 1.x did.
+		// over it, as NullSign 1.x did. Comes first, it's what Update means
+		// with Auto Sign off as well.
 		if let uuid = download.replacesLibraryUUID,
 		   let installed = Storage.shared.app(withUuid: uuid), installed.isSigned {
 			endImport(for: download)
@@ -860,6 +854,13 @@ class DownloadManager: NSObject, ObservableObject {
 				let signed: AppInfoPresentable? = try? result.get()
 				self.finishImport(of: download, outcome: signed == nil ? .imported : .signed, app: signed ?? app)
 			}
+			return
+		}
+
+		let action = download.action ?? .current
+		guard action != .keep else {
+			if isAppInBackground { send(.finished, for: download, status: .localized("Added to Library")) }
+			finishImport(of: download, app: app)
 			return
 		}
 
