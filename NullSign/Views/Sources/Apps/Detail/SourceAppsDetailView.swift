@@ -197,13 +197,6 @@ extension SourceAppsDetailView {
 			_facts
 		}
 		.padding(18)
-		.background(alignment: .topTrailing) {
-			TwistedLines(color: _palette.line)
-				.frame(width: 122, height: 122)
-				.offset(x: 27, y: -20)
-				.accessibilityHidden(true)
-		}
-		.clipShape(RoundedRectangle(cornerRadius: AppPalette.cornerRadius, style: .continuous))
 		.appPageCard(_palette, strength: 1)
 	}
 

@@ -15,7 +15,6 @@ struct AppPalette: Equatable {
 	static let neutral = AppPalette(hue: 0, saturation: 0)
 
 	static let page = Color(white: 0.035)
-	static let cornerRadius: CGFloat = 22
 
 	private var _isGray: Bool { saturation == 0 }
 
@@ -106,7 +105,7 @@ private struct AppPageCard: ViewModifier {
 	let strength: Double
 
 	func body(content: Content) -> some View {
-		let shape = RoundedRectangle(cornerRadius: AppPalette.cornerRadius, style: .continuous)
+		let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 		content
 			.background {
 				ZStack {
@@ -124,29 +123,6 @@ private struct AppPageCard: ViewModifier {
 					lineWidth: 1
 				)
 			}
-	}
-}
-
-/// Rounded squares turning as they shrink, in the corner of the version card.
-struct TwistedLines: View {
-	let color: Color
-
-	var body: some View {
-		Canvas { context, size in
-			let count = 16
-			for line in 0..<count {
-				let step = CGFloat(line) / CGFloat(count - 1)
-				let side = size.width * (0.8 - 0.3 * step)
-				let square = Path(
-					roundedRect: CGRect(x: -side / 2, y: -side / 2, width: side, height: side),
-					cornerRadius: side * 0.24,
-					style: .continuous
-				)
-				let turned = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
-					.rotated(by: (16 + 52 * step) * .pi / 180)
-				context.stroke(square.applying(turned), with: .color(color.opacity(0.5 - 0.2 * step)), lineWidth: 0.7)
-			}
-		}
 	}
 }
 
