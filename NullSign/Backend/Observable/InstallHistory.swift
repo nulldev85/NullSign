@@ -43,6 +43,8 @@ final class InstallHistory: ObservableObject {
 		records = (try? JSONDecoder().decode([InstallRecord].self, from: Data(contentsOf: _file))) ?? []
 	}
 
+	func icon(for record: InstallRecord) -> UIImage? { _icons.image(for: record.id) }
+
 	func iconURL(for record: InstallRecord) -> URL {
 		_icons.url(for: record.id)
 	}

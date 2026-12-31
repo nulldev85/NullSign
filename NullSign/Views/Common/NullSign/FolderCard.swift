@@ -15,23 +15,27 @@ protocol FolderTab: Hashable {
 	var palette: FolderPalette { get }
 }
 
-struct FolderPalette {
-	let tint: Color
-	let base: Color
+/// Plain numbers, so comparing two is free and they can name a cached picture
+struct FolderPalette: Equatable {
+	let tint: UInt32
+	fileprivate let _base: UInt32
 	/// The far corner, a hint of another tab's color
-	let glow: Color
+	let glow: UInt32
 
 	private init(_ tint: UInt32, _ base: UInt32, _ glow: UInt32) {
-		self.tint = Self._color(tint)
-		self.base = Self._color(base)
-		self.glow = Self._color(glow)
+		self.tint = tint
+		self._base = base
+		self.glow = glow
 	}
 
-	private static func _color(_ hex: UInt32) -> Color {
-		Color(
-			red: Double(hex >> 16 & 0xFF) / 255,
-			green: Double(hex >> 8 & 0xFF) / 255,
-			blue: Double(hex & 0xFF) / 255
+	var base: Color { Color(uiColor: Self.color(_base)) }
+
+	static func color(_ hex: UInt32, alpha: CGFloat = 1) -> UIColor {
+		UIColor(
+			red: CGFloat(hex >> 16 & 0xFF) / 255,
+			green: CGFloat(hex >> 8 & 0xFF) / 255,
+			blue: CGFloat(hex & 0xFF) / 255,
+			alpha: alpha
 		)
 	}
 
@@ -56,7 +60,7 @@ enum FolderCardMetrics {
 }
 
 /// Where the open tab is and what color it gives the card
-struct FolderCardStyle {
+struct FolderCardStyle: Equatable {
 	let index: Int
 	let count: Int
 	let palette: FolderPalette
@@ -85,7 +89,7 @@ struct FolderCard<Tab: FolderTab, Trailing: View, Content: View>: View {
 		let current = tabs.contains(selection) ? selection : tabs[0]
 
 		VStack(spacing: 0) {
-			FolderCardHeader(tabs: tabs, selection: $selection, needsAttention: needsAttention, trailing: trailing)
+			FolderCardHeader(tabs: tabs, selection: $selection, needsAttention: needsAttention, animation: .easeOut(duration: 0.2), trailing: trailing)
 			// Both tabs are there for a moment while they swap
 			ZStack(alignment: .top) {
 				VStack(spacing: 0) { content(current) }
@@ -95,14 +99,7 @@ struct FolderCard<Tab: FolderTab, Trailing: View, Content: View>: View {
 			.padding(.horizontal, FolderCardMetrics.padding)
 			.padding(.vertical, 6)
 		}
-		.background {
-			let style = FolderCardStyle(tabs: tabs, selection: current)
-			let shape = FolderTabShape(index: Double(style.index), count: style.count)
-			FolderCardFill(style: style)
-				.clipShape(shape)
-				.overlay { shape.stroke(FolderCardFill.outline, lineWidth: 1) }
-				.accessibilityHidden(true)
-		}
+		.background { FolderCardTop(style: FolderCardStyle(tabs: tabs, selection: current)) }
 	}
 }
 
@@ -118,15 +115,16 @@ extension FolderCard where Trailing == EmptyView {
 }
 
 // MARK: - Header
-/// The tabs, then the open one's name, which is also a menu of all of them
+/// The tabs, then the open one's name, which is also a menu of all of them.
+/// The card always slides its own tab, `animation` is for what's under it.
 struct FolderCardHeader<Tab: FolderTab, Trailing: View>: View {
 	let tabs: [Tab]
 	@Binding var selection: Tab
 	var count: (Tab) -> Int? = { _ in nil }
 	var needsAttention: (Tab) -> Bool = { _ in false }
+	/// Lists go without: they would animate every row they add and remove
+	var animation: Animation?
 	@ViewBuilder let trailing: (Tab) -> Trailing
-
-	@Environment(\.accessibilityReduceMotion) private var _reduceMotion
 
 	private var _current: Tab { tabs.contains(selection) ? selection : tabs[0] }
 
@@ -134,9 +132,7 @@ struct FolderCardHeader<Tab: FolderTab, Trailing: View>: View {
 		Binding(get: { _current }, set: { tab in
 			guard tab != _current else { return }
 			NBHaptic.tap()
-			withAnimation(_reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86)) {
-				selection = tab
-			}
+			withAnimation(animation) { selection = tab }
 		})
 	}
 
@@ -157,6 +153,7 @@ struct FolderCardHeader<Tab: FolderTab, Trailing: View>: View {
 		HStack(spacing: 0) {
 			ForEach(tabs, id: \.self) { tab in
 				let isSelected = tab == _current
+				let isFlagged = needsAttention(tab)
 				Button {
 					_animatedSelection.wrappedValue = tab
 				} label: {
@@ -165,7 +162,7 @@ struct FolderCardHeader<Tab: FolderTab, Trailing: View>: View {
 						.font(.system(size: 20, weight: .semibold))
 						.foregroundStyle(isSelected ? Color.white : NullSignStyle.faint)
 						.overlay(alignment: .topTrailing) {
-							if needsAttention(tab) {
+							if isFlagged {
 								Circle()
 									.fill(NullSignStyle.warning)
 									.frame(width: 8, height: 8)
@@ -178,7 +175,7 @@ struct FolderCardHeader<Tab: FolderTab, Trailing: View>: View {
 				}
 				.buttonStyle(.plain)
 				.accessibilityLabel(tab.title)
-				.accessibilityValue(needsAttention(tab) ? String.localized("Needs Attention") : "")
+				.accessibilityValue(isFlagged ? String.localized("Needs Attention") : "")
 				.accessibilityAddTraits(isSelected ? .isSelected : [])
 			}
 		}
@@ -257,6 +254,62 @@ struct FolderCardButtonStyle: ButtonStyle {
 }
 
 // MARK: - Fill
+/// The two soft lights on a card. A gradient this size is slow to draw over and
+/// over, and in a list every row needs a piece of it, so each is drawn once and
+/// shown as a picture from then on.
+@MainActor
+private enum FolderCardLight {
+	case tint, glow
+
+	private static let _cache = NSCache<NSString, UIImage>()
+	/// Smooth enough to stretch to any width
+	private static let _width: CGFloat = 240
+
+	private var _radius: CGFloat { self == .tint ? 0.75 : 0.6 }
+	/// How far below its top edge a light starts. Everything is relative to the card's width.
+	private var _center: CGFloat { self == .tint ? 0.065 : 0.6 }
+
+	/// The picture's height
+	var ratio: CGFloat { self == .tint ? 0.815 : 0.6 }
+
+	func key(_ style: FolderCardStyle) -> String {
+		"\(self)-\(self == .tint ? style.palette.tint : style.palette.glow)-\(style.index)-\(style.count)"
+	}
+
+	func image(_ style: FolderCardStyle) -> UIImage {
+		let key = self.key(style) as NSString
+		if let image = Self._cache.object(forKey: key) { return image }
+
+		let hex = self == .tint ? style.palette.tint : style.palette.glow
+		let width = Self._width
+		let center = CGPoint(x: width * (self == .tint ? style.center : 1 - style.center), y: width * _center)
+		let format = UIGraphicsImageRendererFormat()
+		format.scale = 1
+		format.opaque = false
+		let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: width * ratio), format: format).image { context in
+			let colors = [FolderPalette.color(hex).cgColor, FolderPalette.color(hex, alpha: 0).cgColor] as CFArray
+			guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 1]) else { return }
+			context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: width * _radius, options: [])
+		}
+		Self._cache.setObject(image, forKey: key)
+		return image
+	}
+}
+
+/// As wide as it can be, and as tall as that makes it
+private struct FolderCardLightLayout: Layout {
+	let ratio: CGFloat
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		let width = proposal.replacingUnspecifiedDimensions().width
+		return CGSize(width: width, height: width * ratio)
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		subviews.forEach { $0.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+	}
+}
+
 /// A card's color, or the part of it that a list row covers
 struct FolderCardFill: View {
 	static let outline = Color.white.opacity(0.14)
@@ -266,25 +319,80 @@ struct FolderCardFill: View {
 	var above: CGFloat = 0
 	var below: CGFloat = 0
 
+	/// No light gets further than this on the widest screen
+	private static let _reach: CGFloat = 900
+
 	var body: some View {
-		GeometryReader { proxy in
-			let width = proxy.size.width
-			let height = max(proxy.size.height, 1)
-			ZStack {
-				style.palette.base
-				RadialGradient(
-					colors: [style.palette.glow, style.palette.glow.opacity(0)],
-					center: UnitPoint(x: 1 - style.center, y: (height + below) / height),
-					startRadius: 0,
-					endRadius: width * 0.6
-				)
-				RadialGradient(
-					colors: [style.palette.tint, style.palette.tint.opacity(0)],
-					center: UnitPoint(x: style.center, y: (24 - above) / height),
-					startRadius: 0,
-					endRadius: width * 0.75
-				)
+		style.palette.base
+			.overlay(alignment: .bottom) {
+				if below < Self._reach { _light(.glow).offset(y: below) }
 			}
+			.overlay(alignment: .top) {
+				if above < Self._reach { _light(.tint).offset(y: -above) }
+			}
+			.clipped()
+			.allowsHitTesting(false)
+			.accessibilityHidden(true)
+	}
+
+	private func _light(_ light: FolderCardLight) -> some View {
+		FolderCardLightLayout(ratio: light.ratio) {
+			Image(uiImage: light.image(style)).resizable()
+		}
+		.id(light.key(style))
+		.transition(.opacity)
+	}
+}
+
+/// The part of a card with the tab, or all of it when nothing continues it
+private struct FolderCardTop: View {
+	let style: FolderCardStyle
+	var isOpen = false
+	var below: CGFloat = 0
+
+	/// Only the outline follows this, so sliding the tab redraws nothing else
+	@State private var _position: Double
+	@Environment(\.accessibilityReduceMotion) private var _reduceMotion
+
+	init(style: FolderCardStyle, isOpen: Bool = false, below: CGFloat = 0) {
+		self.style = style
+		self.isOpen = isOpen
+		self.below = below
+		__position = State(initialValue: Double(style.index))
+	}
+
+	var body: some View {
+		let shape = FolderTabShape(index: _position, count: style.count, isOpen: isOpen)
+		FolderCardFill(style: style, below: below)
+			.clipShape(shape)
+			.overlay {
+				shape.stroke(FolderCardFill.outline, lineWidth: 1)
+					.mask { Rectangle().padding(.horizontal, -1).padding(.top, -1).padding(.bottom, isOpen ? 0 : -1) }
+			}
+			.allowsHitTesting(false)
+			.accessibilityHidden(true)
+			.onChange(of: style.index) { index in
+				withAnimation(_reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) { _position = Double(index) }
+			}
+	}
+}
+
+/// The part of a card behind one list row
+private struct FolderCardMiddle: View {
+	let style: FolderCardStyle
+	let place: FolderCardRows.Place
+
+	var body: some View {
+		let fill = FolderCardFill(style: style, above: place.above, below: place.below)
+		if place.isLast {
+			fill
+				.clipShape(FolderCardBottomShape())
+				.overlay { FolderCardBottomShape().stroke(FolderCardFill.outline, lineWidth: 1) }
+		} else {
+			// Most rows are this one, so it's only flat rectangles
+			fill
+				.overlay(alignment: .leading) { FolderCardFill.outline.frame(width: 1).offset(x: -0.5) }
+				.overlay(alignment: .trailing) { FolderCardFill.outline.frame(width: 1).offset(x: 0.5) }
 		}
 	}
 }
@@ -341,23 +449,15 @@ struct FolderTabShape: Shape {
 	}
 }
 
-/// The sides of a card along one list row, and its bottom under the last one
-private struct FolderCardSides: Shape {
-	let isLast: Bool
-
+/// The sides and bottom of a card, without a line along the top
+private struct FolderCardBottomShape: Shape {
 	func path(in rect: CGRect) -> Path {
+		let radius = min(FolderCardMetrics.cornerRadius, rect.height)
 		var path = Path()
 		path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-		if isLast {
-			let radius = min(FolderCardMetrics.cornerRadius, rect.height)
-			path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: radius)
-			path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: radius)
-			path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-		} else {
-			path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-			path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
-			path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-		}
+		path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: radius)
+		path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: radius)
+		path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
 		return path
 	}
 }
@@ -366,7 +466,7 @@ private struct FolderCardSides: Shape {
 /// Where every row of a list sits on its card. The heights only place the
 /// colors, so close is good enough.
 struct FolderCardRows {
-	struct Place {
+	struct Place: Equatable {
 		let above: CGFloat
 		let below: CGFloat
 		let isLast: Bool
@@ -404,19 +504,12 @@ struct FolderCardRows {
 extension View {
 	/// The first row of a card in a `List`, around a `FolderCardHeader`
 	func folderCardHeader(_ style: FolderCardStyle, rows: FolderCardRows) -> some View {
-		let shape = FolderTabShape(index: Double(style.index), count: style.count, isOpen: true)
-		return padding(.bottom, 6)
+		padding(.bottom, 6)
 			.listRowInsets(EdgeInsets(top: 0, leading: FolderCardMetrics.margin, bottom: 0, trailing: FolderCardMetrics.margin))
 			.listRowSeparator(.hidden)
 			.listRowBackground(
-				FolderCardFill(style: style, below: rows.height)
-					.clipShape(shape)
-					.overlay {
-						shape.stroke(FolderCardFill.outline, lineWidth: 1)
-							.mask { Rectangle().padding(.horizontal, -1).padding(.top, -1) }
-					}
+				FolderCardTop(style: style, isOpen: true, below: rows.height)
 					.padding(.horizontal, FolderCardMetrics.margin)
-					.accessibilityHidden(true)
 			)
 	}
 
@@ -429,7 +522,6 @@ extension View {
 		dividerInset: CGFloat? = nil
 	) -> some View {
 		let inset = FolderCardMetrics.margin + FolderCardMetrics.padding
-		let sides = FolderCardSides(isLast: place.isLast)
 		return frame(maxWidth: .infinity, alignment: .leading)
 			.padding(.vertical, padding)
 			.overlay(alignment: .bottom) {
@@ -439,11 +531,8 @@ extension View {
 			.listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
 			.listRowSeparator(.hidden)
 			.listRowBackground(
-				FolderCardFill(style: style, above: place.above, below: place.below)
-					.clipShape(place.isLast ? AnyShape(sides) : AnyShape(Rectangle()))
-					.overlay { sides.stroke(FolderCardFill.outline, lineWidth: 1) }
+				FolderCardMiddle(style: style, place: place)
 					.padding(.horizontal, FolderCardMetrics.margin)
-					.accessibilityHidden(true)
 			)
 	}
 }

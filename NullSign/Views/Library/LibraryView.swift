@@ -15,10 +15,8 @@ import NimbleExtensions
 /// identity, search and scope, app cards), on NullSign's library behavior
 /// (reordering, batch sign/install/delete, update routing, install queue).
 struct LibraryView: View {
-    @StateObject var downloadManager = DownloadManager.shared
     @ObservedObject private var tabSelection = TabSelectionObserver.shared
     @ObservedObject private var _updateChecker = AppUpdateChecker.shared
-    @ObservedObject private var _sourcesViewModel = SourcesViewModel.shared
     @ObservedObject private var _selfUpdate = SelfUpdateManager.shared
     @ObservedObject private var _installQueue = InstallQueue.shared
     @ObservedObject private var _installedTracker = InstalledAppsTracker.shared
@@ -252,7 +250,8 @@ struct LibraryView: View {
                 .onChange(of: _hasApps) { hasApps in
                     if !hasApps { _setEditing(false) }
                 }
-                .onChange(of: _sourcesViewModel.isFinished) { finished in
+                // Watching all of it would redraw the library for every source that loads.
+                .onReceive(SourcesViewModel.shared.$isFinished.dropFirst().receive(on: DispatchQueue.main)) { finished in
                     if finished { _isCheckingForUpdates = false }
                 }
                 .onAppear {
@@ -355,6 +354,9 @@ struct LibraryView: View {
         /// Only tabs that mix both kinds need to say which is which.
         let isLabeled: Bool
         let rows: FolderCardRows
+        let tabs: [Scope]
+        /// Counted once here, the card needs them in a few places.
+        let counts: [Scope: Int]
 
         var recordsStart: Int { installed.count }
         var signedStart: Int { installed.count + records.count + (_hasSignedLabel ? 1 : 0) }
@@ -364,12 +366,14 @@ struct LibraryView: View {
         private var _hasSignedLabel: Bool { isLabeled && !signed.isEmpty }
         private var _hasImportedLabel: Bool { isLabeled && !imported.isEmpty }
 
-        init(installed: [AnyApp], records: [InstalledAppRecord], signed: [Signed], imported: [Imported], isLabeled: Bool) {
+        init(installed: [AnyApp], records: [InstalledAppRecord], signed: [Signed], imported: [Imported], isLabeled: Bool, tabs: [Scope], counts: [Scope: Int]) {
             self.installed = installed
             self.records = records
             self.signed = signed
             self.imported = imported
             self.isLabeled = isLabeled
+            self.tabs = tabs
+            self.counts = counts
 
             func section(_ count: Int) -> [CGFloat] {
                 guard count > 0 else { return [] }
@@ -383,21 +387,31 @@ struct LibraryView: View {
 
     private var _cardContent: CardContent {
         let isInstalled = _selectedScope == .installed
+        let updateCount = _updateCount
+        let showsUpdates = updateCount > 0 || _selectedScope == .updates
         return CardContent(
             installed: isInstalled ? filteredInstalledApps : [],
             records: isInstalled ? filteredStandaloneInstalledRecords : [],
             signed: shouldShowSignedSection ? filteredSignedApps : [],
             imported: shouldShowImportedSection ? filteredImportedApps : [],
-            isLabeled: _selectedScope == .all || _selectedScope == .updates
+            isLabeled: _selectedScope == .all || _selectedScope == .updates,
+            tabs: [.all, .installed, .signed, .imported] + (showsUpdates ? [.updates] : []),
+            counts: [
+                .all: _signedApps.count + _importedApps.count,
+                .installed: _installedCount,
+                .signed: _signedApps.count,
+                .imported: _importedApps.count,
+                .updates: updateCount
+            ]
         )
     }
 
     @ViewBuilder
     private func _card(_ content: CardContent) -> some View {
-        let style = FolderCardStyle(tabs: _visibleScopes, selection: _selectedScope)
+        let style = FolderCardStyle(tabs: content.tabs, selection: _selectedScope)
 
-        FolderCardHeader(tabs: _visibleScopes, selection: $_selectedScope, count: _count) { scope in
-            FolderCardDetail(text: _detail(for: scope))
+        FolderCardHeader(tabs: content.tabs, selection: $_selectedScope, count: { content.counts[$0] }) { scope in
+            FolderCardDetail(text: _detail(content.counts[scope] ?? 0))
         }
         .folderCardHeader(style, rows: content.rows)
         .moveDisabled(true)
@@ -446,21 +460,10 @@ struct LibraryView: View {
         }
     }
 
-    private func _count(_ scope: Scope) -> Int? {
-        switch scope {
-        case .all: _signedApps.count + _importedApps.count
-        case .installed: _installedCount
-        case .signed: _signedApps.count
-        case .imported: _importedApps.count
-        case .updates: _updateCount
-        }
-    }
-
-    private func _detail(for scope: Scope) -> String {
+    private func _detail(_ count: Int) -> String {
         if _isEditing, !_selectedAppUUIDs.isEmpty {
             return .localized("%lld Selected", arguments: _selectedAppUUIDs.count)
         }
-        let count = _count(scope) ?? 0
         return count == 1 ? .localized("1 App") : .localized("%@ Apps", arguments: count.formatted())
     }
 
@@ -508,14 +511,6 @@ struct LibraryView: View {
     }
 
     // MARK: Tools
-    private var _visibleScopes: [Scope] {
-        var scopes: [Scope] = [.all, .installed, .signed, .imported]
-        if _updateCount > 0 || _selectedScope == .updates {
-            scopes.append(.updates)
-        }
-        return scopes
-    }
-
     private var _libraryTools: some View {
         HStack(spacing: 10) {
             NullSignSearchField(prompt: .localized("Search"), text: $_searchText)
@@ -564,7 +559,7 @@ struct LibraryView: View {
         Task {
             // NullSign's own update is checked alongside the library's.
             async let ownUpdate: Void = _selfUpdate.check()
-            await _sourcesViewModel.fetchSources(Storage.shared.getSources(), refresh: true)
+            await SourcesViewModel.shared.fetchSources(Storage.shared.getSources(), refresh: true)
             await ownUpdate
             _isCheckingForUpdates = false
         }
@@ -709,7 +704,7 @@ struct LibraryView: View {
     private func _importFromFiles() {
         DocumentPicker.open([.ipa, .tipa], multiple: true, folder: .apps) { urls in
             for url in urls {
-                downloadManager.startArchive(from: url, id: "FeatherManualDownload_\(UUID().uuidString)")
+                DownloadManager.shared.startArchive(from: url, id: "FeatherManualDownload_\(UUID().uuidString)")
             }
         }
     }
@@ -724,7 +719,7 @@ struct LibraryView: View {
         }
         Button(.localized("OK")) {
             if let url = URL(string: _alertDownloadString) {
-                _ = downloadManager.startDownload(
+                _ = DownloadManager.shared.startDownload(
                     from: url,
                     id: "FeatherManualDownload_\(UUID().uuidString)"
                 )

@@ -56,6 +56,9 @@ struct SigningCard: View {
 	@State private var _selectedPhoto: PhotosPickerItem?
 	@State private var _description: String?
 	@State private var _capabilities: CapabilityCheck?
+	/// Entries in the selected entitlements file that don't cleanly match the
+	/// selected certificate's profile. Reading both files is too slow for every redraw.
+	@State private var _entitlementsFlagCount = 0
 
 	init(
 		app: AppInfoPresentable,
@@ -84,13 +87,6 @@ struct SigningCard: View {
 
 	private var _activeInjectionCount: Int {
 		options.tweakInjections?.filter(\.enabled).count ?? 0
-	}
-
-	/// Entries in the selected entitlements file that don't cleanly match the selected certificate's profile.
-	private var _entitlementsFlagCount: Int {
-		guard let fileURL = options.appEntitlementsFile else { return 0 }
-		let dict = (NSDictionary(contentsOf: fileURL) as? [String: Any]) ?? [:]
-		return PlistDiff.flaggedCount(in: dict, against: PlistDiff.grantedEntitlements(for: certificate))
 	}
 
 	/// A problem on a closed tab would otherwise go unseen
@@ -129,6 +125,15 @@ struct SigningCard: View {
 					appIcon = image
 				}
 			}
+		}
+		// Runs again on the way back from the editor
+		.task(id: [certificate?.uuid, options.appEntitlementsFile?.path]) {
+			guard let fileURL = options.appEntitlementsFile else {
+				_entitlementsFlagCount = 0
+				return
+			}
+			let dict = (NSDictionary(contentsOf: fileURL) as? [String: Any]) ?? [:]
+			_entitlementsFlagCount = PlistDiff.flaggedCount(in: dict, against: PlistDiff.grantedEntitlements(for: certificate))
 		}
 		.task(id: [certificate?.uuid, options.appIdentifier]) {
 			guard selectedCertificate != nil, let certificate else {

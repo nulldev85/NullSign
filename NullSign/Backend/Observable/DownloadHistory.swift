@@ -3,7 +3,7 @@
 //  NullSign
 //
 
-import Foundation
+import UIKit
 
 struct DownloadRecord: Codable, Identifiable, Hashable {
 	enum Outcome: String, Codable {
@@ -73,6 +73,8 @@ final class DownloadHistory: ObservableObject {
 	}
 
 	func iconURL(for record: DownloadRecord) -> URL { _icons.url(for: record.id) }
+
+	func icon(for record: DownloadRecord) -> UIImage? { _icons.image(for: record.id) }
 
 	func add(_ record: DownloadRecord, icon bundle: URL?) {
 		insert([record])

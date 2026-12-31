@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import CoreData
 import NimbleViews
 
 struct DownloadsView: View {
@@ -16,6 +17,8 @@ struct DownloadsView: View {
 	@State private var _editMode = EditMode.inactive
 	@State private var _selection = Set<String>()
 	@State private var _isAddingURL = false
+	/// Asking the library for this is a fetch, too slow for every redraw
+	@State private var _library: Set<String> = []
 
 	private var _isEditing: Bool { _editMode.isEditing }
 	private var _isEmpty: Bool { _manager.downloads.isEmpty && _history.records.isEmpty }
@@ -40,7 +43,13 @@ struct DownloadsView: View {
 			.animation(.smooth, value: _isEditing)
 			.urlImportAlert(isPresented: $_isAddingURL)
 		}
-		.onAppear { _navigator.isPageVisible = true }
+		.onAppear {
+			_navigator.isPageVisible = true
+			_library = Storage.shared.libraryUUIDs
+		}
+		.onReceive(NotificationCenter.default.publisher(for: .NSManagedObjectContextObjectsDidChange, object: Storage.shared.context)) { _ in
+			_library = Storage.shared.libraryUUIDs
+		}
 		.onDisappear { _navigator.isPageVisible = false }
 		.onChange(of: _manager.failedDownloads.isEmpty) { isEmpty in
 			if !isEmpty, _navigator.isPageVisible { _navigator.acknowledgeFailures() }
@@ -168,7 +177,6 @@ private extension DownloadsView {
 		let rows = _rows
 		let places = FolderCardRows(heights: rows.map(\.height))
 		let style = FolderCardStyle(tabs: Filter.allCases, selection: _filter)
-		let library = Storage.shared.libraryUUIDs
 
 		FolderCardHeader(tabs: Filter.allCases, selection: $_filter, count: _count) { filter in
 			FolderCardDetail(text: _count(filter).formatted())
@@ -176,7 +184,7 @@ private extension DownloadsView {
 		.folderCardHeader(style, rows: places)
 
 		ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-			_rowView(row, isLastOfGroup: _endsGroup(rows, at: index), style: style, place: places[index], library: library)
+			_rowView(row, isLastOfGroup: _endsGroup(rows, at: index), style: style, place: places[index])
 		}
 	}
 
@@ -187,7 +195,7 @@ private extension DownloadsView {
 	}
 
 	@ViewBuilder
-	func _rowView(_ row: Row, isLastOfGroup: Bool, style: FolderCardStyle, place: FolderCardRows.Place, library: Set<String>) -> some View {
+	func _rowView(_ row: Row, isLastOfGroup: Bool, style: FolderCardStyle, place: FolderCardRows.Place) -> some View {
 		let divider: CGFloat? = isLastOfGroup ? nil : 68
 		switch row.kind {
 		case .summary:
@@ -201,7 +209,7 @@ private extension DownloadsView {
 			NullSignSectionLabel(title: title, count: count)
 				.folderCardRow(style, at: place, padding: 10)
 		case .record(let record):
-			DownloadHistoryRow(record: record, isEditing: _isEditing, isInLibrary: library.contains(record.libraryUUID ?? ""), onSelect: { _select(record.id) }) {
+			DownloadHistoryRow(record: record, isEditing: _isEditing, isInLibrary: _library.contains(record.libraryUUID ?? ""), onSelect: { _select(record.id) }) {
 				_remove([record])
 			}
 			.folderCardRow(style, at: place, dividerInset: divider)

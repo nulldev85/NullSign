@@ -25,6 +25,17 @@ final class FRIconCache {
 	private var _pinnedOrder: [NSString] = []
 	private let _pinnedLimit = 24
 
+	/// Finding an app's bundle lists its folder, too slow for a row to do each time it draws
+	private var _bundles: [String: URL] = [:]
+
+	func bundleURL(for app: AppInfoPresentable, isFresh: Bool = false) -> URL? {
+		guard let uuid = app.uuid else { return nil }
+		if !isFresh, let url = _bundles[uuid] { return url }
+		let url = Storage.shared.getAppDirectory(for: app)
+		_bundles[uuid] = url
+		return url
+	}
+
 	private func key(url: URL, appearance: FRIconAppearance, tint: String, isTinted: Bool, dynamic: Bool) -> NSString {
 		"\(url.path)#\(appearance.rawValue)#\(tint)#\(isTinted)#\(dynamic)" as NSString
 	}
@@ -172,7 +183,7 @@ struct FRAppIconView: View {
 
 	private var _bundleURL: URL? {
 		if let app {
-			return Storage.shared.getAppDirectory(for: app)
+			return FRIconCache.shared.bundleURL(for: app)
 		} else {
 			return Bundle.main.bundleURL
 		}
@@ -219,7 +230,7 @@ struct FRAppIconView: View {
 	}
 
 	private func _load() {
-		guard let bundleURL = _bundleURL else { return }
+		guard let bundleURL = app.map({ FRIconCache.shared.bundleURL(for: $0, isFresh: true) }) ?? _bundleURL else { return }
 
 		loader.load(
 			bundleURL: bundleURL,
