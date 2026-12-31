@@ -11,6 +11,8 @@ import NimbleViews
 
 // MARK: - View
 struct SourcesView: View {
+	/// Only the list of sources, as a page of Settings
+	private let _isInSettings: Bool
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@Environment(\.scenePhase) private var scenePhase
 	@StateObject var viewModel = SourcesViewModel.shared
@@ -25,8 +27,6 @@ struct SourcesView: View {
 	@State private var _isShowingHiddenApps = false
 	@State private var _favorites = SourceCollections.Matches()
 	@State private var _collection: Collection?
-	/// The page picked by hand, until then it's the one Default View says
-	@State private var _pickedPage: SourcesPageTitles.Page?
 	@State private var _openedApp: SourceAppsView.SourceAppRoute?
 	@State private var _startsSearching = false
 	@AppStorage(SourcesLayoutPicker.key) private var _isGrid = false
@@ -56,14 +56,20 @@ struct SourcesView: View {
 		animation: .snappy
 	) private var _sources: FetchedResults<AltSource>
 
+	init(isInSettings: Bool = false) {
+		_isInSettings = isInSettings
+	}
+
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Sources")) {
-			mainContent
-				.background { SourcesReselectSetup() }
-				.navigationDestination(isPresented: $_shouldNavigateToAllRepos) {
-					_apps(_nonExcludedSources, startsSearching: _startsSearching)
+		Group {
+			if _isInSettings {
+				_openingAllApps(_pages)
+			} else {
+				NBNavigationView(.localized("Sources")) {
+					_openingAllApps(mainContent.background { SourcesReselectSetup() })
 				}
+			}
 		}
 		.task(id: Array(_sources)) {
 			await viewModel.fetchSources(_sources)
@@ -79,7 +85,6 @@ struct SourcesView: View {
 		.onChange(of: _shouldNavigateToAllRepos) { isOpen in
 			if !isOpen { _startsSearching = false }
 		}
-		.onChange(of: _collections.home) { _ in _pickedPage = nil }
 		.onChange(of: _isEditMode) { isEditing in
 			if !isEditing {
 				_selectedSources.removeAll()
@@ -91,6 +96,12 @@ struct SourcesView: View {
 					await viewModel.refreshStale(Array(_sources))
 				}
 			}
+		}
+	}
+
+	private func _openingAllApps(_ content: some View) -> some View {
+		content.navigationDestination(isPresented: $_shouldNavigateToAllRepos) {
+			_apps(_nonExcludedSources, startsSearching: _startsSearching)
 		}
 	}
 
@@ -114,25 +125,23 @@ struct SourcesView: View {
 
 	// MARK: Pages
 
-	private var _page: SourcesPageTitles.Page {
-		_pickedPage ?? (_collections.home == .list ? .sources : .apps)
-	}
+	private var _showsList: Bool { _isInSettings || _collections.home == .list }
+	private var _pageTitle: String { .localized(_showsList ? "Sources" : "Apps") }
 
 	private var _pages: some View {
 		Group {
-			switch _page {
-			case .apps: _appsPage
-			case .sources: sourcesListView
-			}
+			if _showsList { sourcesListView } else { _appsPage }
 		}
-		// The titles are in the bar, the name is still what a back button shows
-		.navigationTitle(_page.title)
+		// The title is in the bar, the name is still what a back button shows
+		.navigationTitle(_pageTitle)
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar {
-			ToolbarItem(placement: .principal) {
-				Color.clear
-					.frame(width: 1, height: 1)
-					.accessibilityHidden(true)
+			if !_isInSettings {
+				ToolbarItem(placement: .principal) {
+					Color.clear
+						.frame(width: 1, height: 1)
+						.accessibilityHidden(true)
+				}
 			}
 		}
 		.sheet(isPresented: $_isAddingPresenting) {
@@ -167,7 +176,7 @@ struct SourcesView: View {
 		.nullSignPage()
 		.tabPage()
 		.toolbar {
-			_titlesItem
+			_titleItem
 			ToolbarItem(placement: .topBarTrailing) {
 				HStack {
 					Button {
@@ -189,21 +198,17 @@ struct SourcesView: View {
 	}
 
 	@ToolbarContentBuilder
-	private var _titlesItem: some ToolbarContent {
+	private var _titleItem: some ToolbarContent {
 		#if compiler(>=6.2)
 		if #available(iOS 26.0, *) {
-			ToolbarItem(placement: .topBarLeading) { _titles }
+			ToolbarItem(placement: .topBarLeading) { SourcesPageTitle(title: _pageTitle) }
 				.sharedBackgroundVisibility(.hidden)
 		} else {
-			ToolbarItem(placement: .topBarLeading) { _titles }
+			ToolbarItem(placement: .topBarLeading) { SourcesPageTitle(title: _pageTitle) }
 		}
 		#else
-		ToolbarItem(placement: .topBarLeading) { _titles }
+		ToolbarItem(placement: .topBarLeading) { SourcesPageTitle(title: _pageTitle) }
 		#endif
-	}
-
-	private var _titles: some View {
-		SourcesPageTitles(selection: _page) { _pickedPage = $0 }
 	}
 
 	private func _openAllApps(searching: Bool = false) {
@@ -264,7 +269,7 @@ struct SourcesView: View {
 			emptyStateView
 		}
 		.nullSignPage()
-		.tabPage()
+		.tabPage(isRoot: !_isInSettings)
 		.toolbar {
 			toolbarContent
 		}
@@ -586,7 +591,7 @@ struct SourcesView: View {
 
 	@ToolbarContentBuilder
 	private var toolbarContent: some ToolbarContent {
-		if !_isEditMode { _titlesItem }
+		if !_isEditMode, !_isInSettings { _titleItem }
 
 		ToolbarItem(placement: .topBarLeading) {
 			if _isEditMode {
@@ -713,7 +718,7 @@ struct SourcesView: View {
 
 	// MARK: - Navigation Handler
 	private func _openPendingRoute(_ route: AppRoute?) {
-		guard route == .updates else { return }
+		guard route == .updates, !_isInSettings else { return }
 		let hasOpenPage = _activeIndividualSource != nil || _collection != nil || _isShowingHiddenApps || _openedApp != nil
 		_activeIndividualSource = nil
 		_collection = nil
@@ -732,7 +737,7 @@ struct SourcesView: View {
 	}
 
 	private func handlePendingNavigation(_ pendingNavigation: AppNavigationManager.PendingAppNavigation?) {
-		guard let navigation = pendingNavigation else { return }
+		guard let navigation = pendingNavigation, !_isInSettings else { return }
 
 		if let activeSource = _activeIndividualSource {
 			if let repository = viewModel.sources[activeSource],

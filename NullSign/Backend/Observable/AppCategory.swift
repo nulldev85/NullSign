@@ -48,6 +48,14 @@ enum AppClassifier {
 	/// Two listings are the same app when they share any of these. Sources
 	/// change names ("Infuse Pro", "Infuse++") and bundle IDs as they like.
 	static func identity(name: String, bundleID: String?, match: Match) -> Set<String> {
+		let keys = _identity(name: name, bundleID: bundleID, match: match)
+		return isTVBuild(name) ? Set(keys.map { tvPrefix + $0 }) : keys
+	}
+
+	/// An Apple TV build is not the app for this device, it's updated on its own
+	static let tvPrefix = "tv "
+
+	private static func _identity(name: String, bundleID: String?, match: Match) -> Set<String> {
 		if let brand = match.brand { return ["brand:" + (_sameApp[brand] ?? brand)] }
 		var keys: Set<String> = []
 		if let bundleID, !bundleID.isEmpty { keys.insert("id:" + bundleID.lowercased()) }

@@ -122,13 +122,10 @@ extension AppShelves {
 		let app: Int
 		let date: Date
 		let version: String?
-		let isTVBuild: Bool
 
 		/// Sources are free to put any date on anything, so version numbers
 		/// decide when they count the same thing
 		func isNewer(than other: Candidate) -> Bool {
-			// Apple TV builds are only for apps without one for this device
-			if isTVBuild != other.isTVBuild { return !isTVBuild }
 			switch AppClassifier.compareVersions(version, other.version) {
 			case .orderedDescending?: return true
 			case .orderedAscending?: return false
@@ -144,6 +141,7 @@ extension AppShelves {
 		let rank: Int
 		var category: AppCategory
 		var copies = 1
+		let identity: Set<String>
 	}
 
 	nonisolated private static let _topCount = 3
@@ -227,12 +225,12 @@ extension AppShelves {
 						catalog: catalogIndex,
 						app: appIndex,
 						date: date > tomorrow ? .distantPast : date,
-						version: app.currentVersion,
-						isTVBuild: AppClassifier.isTVBuild(app.currentName)
+						version: app.currentVersion
 					),
 					name: app.currentName,
 					rank: match.rank,
-					category: match.category
+					category: match.category,
+					identity: identity
 				)
 
 				// Can be more than one, when this has the name of one and the bundle ID of another
@@ -274,7 +272,11 @@ extension AppShelves {
 		}
 
 		let apps = listings.compactMap { $0 }
-		let popular = Dictionary(grouping: apps.sorted(by: _isMorePopular), by: \.category)
+		/// The cards only have room for one of each app, that's the one for this device
+		func hasPhoneBuild(_ listing: Listing) -> Bool {
+			listing.identity.contains { $0.hasPrefix(AppClassifier.tvPrefix) && indexes[String($0.dropFirst(AppClassifier.tvPrefix.count))] != nil }
+		}
+		let popular = Dictionary(grouping: apps.filter { !hasPhoneBuild($0) }.sorted(by: _isMorePopular), by: \.category)
 		let shelves = AppCategory.allCases.compactMap { category -> AppShelf? in
 			guard let count = counts[category], let apps = popular[category] else { return nil }
 			return AppShelf(category: category, count: count, top: apps.prefix(_topCount).map(entry))

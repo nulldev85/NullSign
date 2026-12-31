@@ -195,7 +195,7 @@ struct DownloadButtonView: View {
 				NBHaptic.tap()
 				action()
 			} label: {
-				WideActionLabel(title: title, systemImage: systemImage, fill: fill)
+				WideActionLabel(title: title, systemImage: systemImage == "arrow.down.circle" ? "icloud.and.arrow.down" : systemImage, fill: fill)
 			}
 			.buttonStyle(NullSignPressableStyle())
 			.transition(.opacity)

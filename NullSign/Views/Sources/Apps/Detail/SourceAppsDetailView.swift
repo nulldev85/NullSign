@@ -136,7 +136,7 @@ extension SourceAppsDetailView {
 		VStack(spacing: 6) {
 			FloatingAppIcon(icon: _icon, palette: _palette)
 				.padding(.bottom, 10)
-			Text(app.currentName)
+			Text(AppTweaks.title(app.currentName))
 				.font(.roundedUI(.largeTitle, weight: .heavy))
 				.multilineTextAlignment(.center)
 				.lineLimit(2)
@@ -197,6 +197,13 @@ extension SourceAppsDetailView {
 			_facts
 		}
 		.padding(18)
+		.background(alignment: .topTrailing) {
+			TwistedLines(color: _palette.line)
+				.frame(width: 122, height: 122)
+				.offset(x: 27, y: -20)
+				.accessibilityHidden(true)
+		}
+		.clipShape(RoundedRectangle(cornerRadius: AppPalette.cornerRadius, style: .continuous))
 		.appPageCard(_palette, strength: 1)
 	}
 
@@ -323,17 +330,22 @@ extension SourceAppsDetailView {
 					.accessibilityAddTraits(.isHeader)
 				ForEach(tweaks) { tweak in
 					HStack(spacing: 14) {
-						Image(systemName: "puzzlepiece.extension")
+						Image(systemName: tweak.known?.symbol ?? "puzzlepiece.extension")
 							.font(.roundedUI(.title3, weight: .semibold))
 							.foregroundStyle(.white)
 							.frame(width: 44, height: 44)
 							.background(_palette.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 							.accessibilityHidden(true)
 						VStack(alignment: .leading, spacing: 2) {
-							Text(tweak.name)
+							Text(tweak.known?.name ?? tweak.name)
 								.font(.roundedUI(.headline, weight: .bold))
 								.foregroundStyle(.white)
-							if let version = tweak.version {
+							if let known = tweak.known {
+								Text(verbatim: known.about)
+									.font(.roundedUI(.subheadline))
+									.foregroundStyle(NullSignStyle.muted)
+									.fixedSize(horizontal: false, vertical: true)
+							} else if let version = tweak.version {
 								Text(verbatim: "\(String.localized("Version")) \(version)")
 									.font(.roundedUI(.subheadline))
 									.foregroundStyle(NullSignStyle.muted)

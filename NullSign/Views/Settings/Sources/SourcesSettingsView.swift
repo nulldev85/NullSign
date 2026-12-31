@@ -5,6 +5,7 @@
 
 import SwiftUI
 import UIKit
+import CoreData
 import NimbleViews
 
 struct SourcesSettingsView: View {
@@ -25,8 +26,19 @@ struct SourcesSettingsView: View {
 
 	@State private var _cacheSize: Int64 = 0
 
+	@FetchRequest(entity: AltSource.entity(), sortDescriptors: []) private var _sources: FetchedResults<AltSource>
+
 	var body: some View {
 		NBList(.localized("Sources")) {
+			Section {
+				NavigationLink {
+					SourcesView(isInSettings: true)
+				} label: {
+					LabeledContent(String.localized("Repositories"), value: "\(_sources.count)")
+				}
+				.settingsAnchor(.localized("Repositories"))
+			}
+
 			NBSection(.localized("Display")) {
 				SourcesLayoutPicker()
 					.settingsAnchor(.localized("Layout"))

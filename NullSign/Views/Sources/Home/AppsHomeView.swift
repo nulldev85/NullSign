@@ -76,40 +76,16 @@ struct AppsHomeView: View {
 	}
 }
 
-/// Switches between the tab's two pages from where a title would be
-struct SourcesPageTitles: View {
-	enum Page: CaseIterable {
-		case apps, sources
-
-		var title: String {
-			switch self {
-			case .apps: .localized("Apps")
-			case .sources: .localized("Sources")
-			}
-		}
-	}
-
-	let selection: Page
-	let onSelect: (Page) -> Void
+/// Sits in the bar, where a large title would take a line of its own
+struct SourcesPageTitle: View {
+	let title: String
 
 	var body: some View {
-		HStack(spacing: 16) {
-			ForEach(Page.allCases, id: \.self) { page in
-				Button {
-					guard page != selection else { return }
-					NBHaptic.tap()
-					onSelect(page)
-				} label: {
-					// The bar doesn't grow with the text size, so neither do these
-					Text(page.title)
-						.font(.roundedUI(size: 28, weight: .heavy))
-						.foregroundStyle(page == selection ? Color.white : Color.white.opacity(0.38))
-						.contentShape(Rectangle())
-				}
-				.buttonStyle(.plain)
-				.accessibilityAddTraits(page == selection ? .isSelected : [])
-			}
-		}
-		.fixedSize()
+		// The bar doesn't grow with the text size, so neither does this
+		Text(title)
+			.font(.roundedUI(size: 28, weight: .heavy))
+			.foregroundStyle(.white)
+			.fixedSize()
+			.accessibilityAddTraits(.isHeader)
 	}
 }
