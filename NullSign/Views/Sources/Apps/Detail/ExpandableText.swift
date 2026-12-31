@@ -13,9 +13,13 @@ import Translation
 struct ExpandableText: View {
 	let text: String
 	let lineLimit: Int
+	/// On an app's page: quieter text, with a plain white More under it
+	var isOverview = false
 
 	@State private var expanded: Bool = false
 	@State private var truncated: Bool = false
+	@State private var _fullHeight: CGFloat = 0
+	@State private var _limitedHeight: CGFloat = 0
 	@State private var languages: TextTranslator.Pair?
 	@State private var isTranslating: Bool = false
 	@State private var translated: String?
@@ -26,19 +30,15 @@ struct ExpandableText: View {
 		VStack(alignment: .leading, spacing: 4) {
 			Text(shown)
 				.lineLimit(expanded ? nil : lineLimit)
-				.background(
-					Text(shown)
-						.lineLimit(lineLimit)
-						.background(GeometryReader { proxy in
-							Color.clear
-								.onAppear {
-									let totalHeight = proxy.size.height
-									let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
-									truncated = totalHeight > lineHeight * CGFloat(lineLimit)
-								}
-						})
-						.hidden()
-				)
+				.foregroundStyle(isOverview ? AnyShapeStyle(NullSignStyle.muted) : AnyShapeStyle(.foreground))
+				.background(alignment: .topLeading) {
+					ZStack(alignment: .topLeading) {
+						_measured(limit: nil) { _fullHeight = $0 }
+						_measured(limit: lineLimit) { _limitedHeight = $0 }
+					}
+				}
+				.onChange(of: _fullHeight) { _ in _measure() }
+				.onChange(of: _limitedHeight) { _ in _measure() }
                 .onTapGesture {pGesture in
                     withAnimation {
                         expanded.toggle()
@@ -62,8 +62,8 @@ struct ExpandableText: View {
 					_translateButton()
 				}
 			}
-			.font(.caption)
-			.foregroundColor(NullSignStyle.accent)
+			.font(isOverview ? .subheadline.bold() : .caption)
+			.foregroundColor(isOverview ? .white : NullSignStyle.accent)
 			.buttonStyle(.borderless)
 		}
 		.modifier(TextTranslator(
@@ -76,6 +76,23 @@ struct ExpandableText: View {
 			translated = nil
 			languages = await TextTranslator.languages(for: text)
 		}
+	}
+
+	private func _measure() {
+		truncated = _fullHeight > _limitedHeight + 1
+	}
+
+	private func _measured(limit: Int?, _ report: @escaping (CGFloat) -> Void) -> some View {
+		Text(shown)
+			.lineLimit(limit)
+			.fixedSize(horizontal: false, vertical: true)
+			.hidden()
+			.accessibilityHidden(true)
+			.background(GeometryReader { proxy in
+				Color.clear
+					.onAppear { report(proxy.size.height) }
+					.onChange(of: proxy.size.height, perform: report)
+			})
 	}
 
 	@ViewBuilder
