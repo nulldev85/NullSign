@@ -163,13 +163,14 @@ final class AppUpdateChecker: ObservableObject {
 		return true
 	}
 
-	/// Downloads an update. When the installed copy was signed, the new
-	/// version is signed the same way and installed over it, as in NullSign
-	/// 1.x; otherwise it waits in the library to be signed.
+	/// Downloads an update, signs it and asks to install it. It's signed like
+	/// the copy it replaces, or with the signing defaults when there's no
+	/// signed copy left. Without a certificate it waits in the library.
 	@discardableResult
 	func startUpdate(_ candidate: AppUpdate.Candidate, for update: AppUpdate?) -> Download? {
 		let download = DownloadManager.shared.startDownload(for: candidate.app, from: candidate.sourceID)
 		download?.replacesLibraryUUID = update.flatMap(Self._signedCopy(of:))
+		if download?.replacesLibraryUUID == nil, AutoSignManager.canSign { download?.action = .install }
 		return download
 	}
 

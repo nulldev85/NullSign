@@ -145,6 +145,8 @@ extension AppShelves {
 	}
 
 	nonisolated private static let _topCount = 3
+	/// An older one than this hasn't been updated recently, whatever the other says
+	nonisolated private static let _twinGap: TimeInterval = 30 * 86_400
 	/// How many the Recently Updated list shows
 	nonisolated static let recentCount = 8
 
@@ -273,20 +275,46 @@ extension AppShelves {
 
 		let apps = listings.compactMap { $0 }
 		/// The cards only have room for one of each app, that's the one for this device
-		func hasPhoneBuild(_ listing: Listing) -> Bool {
-			listing.identity.contains { $0.hasPrefix(AppClassifier.tvPrefix) && indexes[String($0.dropFirst(AppClassifier.tvPrefix.count))] != nil }
+		func phoneBuild(of listing: Listing) -> Int? {
+			listing.identity.lazy
+				.filter { $0.hasPrefix(AppClassifier.tvPrefix) }
+				.compactMap { indexes[String($0.dropFirst(AppClassifier.tvPrefix.count))].map(current) }
+				.first
 		}
+		func hasPhoneBuild(_ listing: Listing) -> Bool { phoneBuild(of: listing) != nil }
 		let popular = Dictionary(grouping: apps.filter { !hasPhoneBuild($0) }.sorted(by: _isMorePopular), by: \.category)
 		let shelves = AppCategory.allCases.compactMap { category -> AppShelf? in
 			guard let count = counts[category], let apps = popular[category] else { return nil }
 			return AppShelf(category: category, count: count, top: apps.prefix(_topCount).map(entry))
 		}
-		let recent = apps
-			.filter { $0.latest.date > .distantPast }
-			.sorted { $0.latest.date == $1.latest.date ? _isMorePopular($0, $1) : $0.latest.date > $1.latest.date }
-			// The apps on the card are left out of the list, so it needs spares
-			.prefix(recentCount + _topCount)
-			.map(entry)
+		// An app's build for this device and its Apple TV build, both ways
+		var twins: [Int: Int] = [:]
+		for (index, listing) in listings.enumerated() {
+			guard let listing, let phone = phoneBuild(of: listing) else { continue }
+			twins[index] = phone
+			twins[phone] = index
+		}
+		let newest = listings.indices
+			.filter { listings[$0].map { $0.latest.date > .distantPast } ?? false }
+			.sorted {
+				let (lhs, rhs) = (listings[$0]!, listings[$1]!)
+				return lhs.latest.date == rhs.latest.date ? _isMorePopular(lhs, rhs) : lhs.latest.date > rhs.latest.date
+			}
+		var recent: [AppShelf.Entry] = []
+		var listed: Set<Int> = []
+		// The apps on the card are left out of the list, so it needs spares
+		for index in newest where recent.count < recentCount + _topCount {
+			guard let listing = listings[index], listed.insert(index).inserted else { continue }
+			recent.append(entry(listing))
+			// The two come right after each other, or sources with lots of new
+			// apps push the second one out
+			guard
+				let twin = twins[index], let other = listings[twin],
+				listing.latest.date.timeIntervalSince(other.latest.date) < _twinGap,
+				listed.insert(twin).inserted
+			else { continue }
+			recent.append(entry(other))
+		}
 		return (shelves, recent)
 	}
 
