@@ -97,6 +97,13 @@ private actor FRIconRenderer {
 	}
 }
 
+/// The icon of any app, for saving it or showing it outside of a list. Reading
+/// an Apple TV app the way an iPhone app is read gives a blank one.
+func appIcon(in bundleURL: URL) -> UIImage? {
+	let info = NSDictionary(contentsOf: bundleURL.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
+	return TVIconSelection.isTVApp(info) ? tvOSIcon(in: bundleURL, info: info) : iconTest(bundleURL)
+}
+
 /// Read the package's own bitmap renditions. Do not ask UIKit/IconServices to
 /// flatten a foreign tvOS layer stack, or substitute bundled copies of an icon.
 private func tvOSIcon(in bundleURL: URL, info: [String: Any]) -> UIImage? {

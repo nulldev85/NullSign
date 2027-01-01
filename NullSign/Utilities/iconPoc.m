@@ -186,67 +186,101 @@ static UIImage *FRLargestCatalogImage(CUICatalog *catalog, NSString *name) {
 	return largest;
 }
 
-static UIImage *FRCompositeTVIconLayers(CUICatalog *catalog, NSString *iconName) {
-	// Xcode compiles a pre-flattened rendition beside the layer-stack
-	// descriptor. It is the most faithful and cheapest representation to use.
-	UIImage *flattened = FRLargestCatalogImage(catalog, iconName);
-	if (flattened) return flattened;
+// Developers name the layers themselves. Xcode's template says Front, Middle and
+// Back, others say Foreground and Background.
+static NSInteger FRTVLayerDepth(NSString *layer) {
+	NSString *name = layer.lowercaseString;
+	if ([name containsString:@"back"]) return 0;
+	if ([name containsString:@"front"] || [name containsString:@"fore"]) return 2;
+	return 1;
+}
 
-	NSArray<NSString *> *roles = @[@"Background", @"Middle", @"Foreground"];
+// Where a layer has something to show, from 0 to 1. Null when it's empty.
+static CGRect FRVisibleArea(UIImage *image) {
+	const size_t width = 200;
+	const size_t height = MAX((size_t)1, MIN((size_t)400, (size_t)(width * image.size.height / image.size.width)));
+	NSMutableData *alpha = [NSMutableData dataWithLength:width * height];
+	CGContextRef context = CGBitmapContextCreate(alpha.mutableBytes, width, height, 8, width, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
+	if (!context) return CGRectMake(0, 0, 1, 1);
+	CGContextDrawImage(context, CGRectMake(0, 0, width, height), image.CGImage);
+	CGContextRelease(context);
+
+	const uint8_t *pixels = alpha.bytes;
+	size_t minX = width, minY = height, maxX = 0, maxY = 0;
+	for (size_t y = 0; y < height; y++) {
+		for (size_t x = 0; x < width; x++) {
+			if (pixels[y * width + x] < 16) continue;
+			minX = MIN(minX, x);
+			maxX = MAX(maxX, x + 1);
+			minY = MIN(minY, y);
+			maxY = MAX(maxY, y + 1);
+		}
+	}
+	if (maxX <= minX || maxY <= minY) return CGRectNull;
+	return CGRectMake((CGFloat)minX / width, (CGFloat)minY / height, (CGFloat)(maxX - minX) / width, (CGFloat)(maxY - minY) / height);
+}
+
+// The layers of an icon, the one at the bottom first.
+static NSArray<UIImage *> *FRTVIconLayers(CUICatalog *catalog, NSString *iconName) {
+	NSString *prefix = [iconName stringByAppendingString:@"/"];
+	NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
+	NSArray<NSString *> *allNames = [catalog respondsToSelector:@selector(allImageNames)] ? [catalog allImageNames] : @[];
+	for (NSString *name in [allNames sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
+		if (name.length <= prefix.length || [name rangeOfString:prefix options:NSCaseInsensitiveSearch | NSAnchoredSearch].location == NSNotFound) continue;
+		NSString *layer = [[name substringFromIndex:prefix.length] componentsSeparatedByString:@"/"].firstObject;
+		if (layer.length > 0) [names addObject:layer];
+	}
+	if (names.count == 0) [names addObjectsFromArray:@[@"Background", @"Back", @"Middle", @"Foreground", @"Front"]];
+
+	NSArray<NSString *> *ordered = [names.array sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSString *lhs, NSString *rhs) {
+		return [@(FRTVLayerDepth(lhs)) compare:@(FRTVLayerDepth(rhs))];
+	}];
+
 	NSMutableArray<UIImage *> *layers = [NSMutableArray array];
-	NSArray<NSString *> *allNames = [catalog respondsToSelector:@selector(allImageNames)]
-		? [catalog allImageNames]
-		: @[];
-
-	for (NSString *role in roles) {
-		NSMutableArray<NSString *> *candidates = [NSMutableArray arrayWithObjects:
-			[NSString stringWithFormat:@"%@/%@/Content", iconName, role],
-			[NSString stringWithFormat:@"%@/%@", iconName, role], nil];
-
-		// Asset catalogs occasionally retain a generator-specific suffix. Match
-		// it by role, but only inside the requested brand asset.
-		NSString *prefix = [iconName stringByAppendingString:@"/"];
-		for (NSString *catalogName in allNames) {
-			if ([catalogName rangeOfString:prefix options:NSCaseInsensitiveSearch].location == 0 &&
-				[catalogName rangeOfString:role options:NSCaseInsensitiveSearch].location != NSNotFound &&
-				![candidates containsObject:catalogName]) {
-				[candidates addObject:catalogName];
-			}
-		}
-
-		UIImage *layer = nil;
-		for (NSString *candidate in candidates) {
-			layer = FRLargestCatalogImage(catalog, candidate);
-			if (layer) break;
-		}
+	for (NSString *name in ordered) {
+		UIImage *layer = FRLargestCatalogImage(catalog, [NSString stringWithFormat:@"%@%@/Content", prefix, name])
+			?: FRLargestCatalogImage(catalog, [prefix stringByAppendingString:name]);
 		if (layer) [layers addObject:layer];
 	}
+	return layers;
+}
 
-	if (layers.count == 0) return nil;
-
-	CGSize canvasSize = CGSizeZero;
-	for (UIImage *layer in layers) {
-		if (layer.size.width * layer.size.height > canvasSize.width * canvasSize.height) {
-			canvasSize = layer.size;
-		}
+// Apple TV icons are wide and every icon here is a square. The background fills
+// it, and what's on top gets smaller when it wouldn't fit.
+static UIImage *FRCompositeTVIconLayers(CUICatalog *catalog, NSString *iconName) {
+	NSArray<UIImage *> *layers = FRTVIconLayers(catalog, iconName);
+	if (layers.count < 2) {
+		// Some catalogs only have the finished picture
+		return FRLargestCatalogImage(catalog, iconName) ?: layers.firstObject;
 	}
-	if (canvasSize.width <= 1 || canvasSize.height <= 1) return nil;
 
-	UIGraphicsBeginImageContextWithOptions(canvasSize, NO, 1);
+	CGFloat side = 0;
+	CGFloat reach = 0;
+	NSMutableArray<NSNumber *> *fills = [NSMutableArray array];
 	for (UIImage *layer in layers) {
-		CGFloat scale = MIN(canvasSize.width / layer.size.width, canvasSize.height / layer.size.height);
-		CGSize size = CGSizeMake(layer.size.width * scale, layer.size.height * scale);
-		CGRect rect = CGRectMake(
-			(canvasSize.width - size.width) / 2,
-			(canvasSize.height - size.height) / 2,
-			size.width,
-			size.height
-		);
-		[layer drawInRect:rect];
+		side = MAX(side, MIN(layer.size.width, layer.size.height));
+		CGRect area = FRVisibleArea(layer);
+		// Edge to edge is part of the background, like a glow
+		BOOL isFilling = layer == layers.firstObject || CGRectIsNull(area) || area.size.width > 0.97;
+		[fills addObject:@(isFilling)];
+		if (isFilling) continue;
+		CGFloat aspect = layer.size.width / layer.size.height;
+		reach = MAX(reach, MAX(0.5 - CGRectGetMinX(area), CGRectGetMaxX(area) - 0.5) * aspect);
 	}
-	UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
-	UIGraphicsEndImageContext();
-	return result;
+	if (side <= 1) return nil;
+	const CGFloat room = 0.43;
+	CGFloat fit = reach > room ? room / reach : 1;
+
+	UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+	format.scale = 1;
+	UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side) format:format];
+	return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+		[layers enumerateObjectsUsingBlock:^(UIImage *layer, NSUInteger index, BOOL *stop) {
+			CGFloat scale = side / MIN(layer.size.width, layer.size.height) * (fills[index].boolValue ? 1 : fit);
+			CGSize size = CGSizeMake(layer.size.width * scale, layer.size.height * scale);
+			[layer drawInRect:CGRectMake((side - size.width) / 2, (side - size.height) / 2, size.width, size.height)];
+		}];
+	}];
 }
 
 
@@ -354,8 +388,7 @@ UIImage* tvOSIconTest(NSURL *bundleURL, NSArray<NSString *> *iconNames) {
 	}
 
 	for (NSString *name in iconNames) {
-		// Use the pre-flattened bitmap when available, otherwise draw the
-		// ordinary Background/Middle/Foreground images with our own compositor.
+		// Drawn from the ordinary images of its layers
 		UIImage *composited = FRCompositeTVIconLayers(catalog, name);
 		if (composited.size.width > 1 && composited.size.height > 1) {
 			return composited;

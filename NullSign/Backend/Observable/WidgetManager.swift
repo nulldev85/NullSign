@@ -150,7 +150,7 @@ final class WidgetManager {
 			let directory = Storage.shared.getAppDirectory(for: app)
 		else { return nil }
 
-		let icon = await Task.detached(priority: .utility) { iconTest(directory).map(Self._thumbnail) }.value
+		let icon = await Task.detached(priority: .utility) { appIcon(in: directory).map(Self._thumbnail) }.value
 		_icons[update.libraryUUID] = icon
 		return icon
 	}

@@ -87,7 +87,7 @@ extension WebManagerServer {
 			}
 			guard let directory else { return Response(status: .notFound) }
 			let icon = await Task.detached(priority: .userInitiated) {
-				iconTest(directory)?.preparingThumbnail(of: CGSize(width: 120, height: 120))
+				appIcon(in: directory)?.preparingThumbnail(of: CGSize(width: 120, height: 120))
 			}.value
 			return Self.png(icon)
 		}

@@ -212,7 +212,7 @@ final class InstalledAppsTracker: ObservableObject {
 					break
 				}
 			}
-			if resolved == nil, let img = iconTest(appDir), img.size.width > 1 {
+			if resolved == nil, let img = appIcon(in: appDir), img.size.width > 1 {
 				resolved = img
 			}
 

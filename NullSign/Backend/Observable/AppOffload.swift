@@ -52,7 +52,7 @@ final class AppOffload: ObservableObject {
 	nonisolated private static func _empty(_ bundle: URL) -> Int64 {
 		let fm = FileManager.default
 		let before = fm.allocatedSize(at: bundle)
-		let icon = AppIconVariant.load(from: bundle).first?.fullImage() ?? iconTest(bundle)
+		let icon = AppIconVariant.load(from: bundle).first?.fullImage() ?? appIcon(in: bundle)
 		var info = NSDictionary(contentsOf: bundle.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
 		let kept = ["Info.plist", "embedded.mobileprovision"]
 

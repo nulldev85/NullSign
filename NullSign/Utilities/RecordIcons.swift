@@ -32,7 +32,7 @@ struct RecordIcons {
 	func save(from bundle: URL, for id: String, then update: @escaping () -> Void) {
 		let destination = url(for: id)
 		queue.async {
-			guard let icon = iconTest(bundle) else { return }
+			guard let icon = appIcon(in: bundle) else { return }
 			let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120)).image { _ in
 				icon.draw(in: CGRect(x: 0, y: 0, width: 120, height: 120))
 			}
