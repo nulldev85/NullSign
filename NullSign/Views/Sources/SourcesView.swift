@@ -179,6 +179,7 @@ struct SourcesView: View {
 			_titleItem
 			ToolbarItem(placement: .topBarTrailing) {
 				HStack {
+					_viewToggle
 					Button {
 						_openAllApps(searching: true)
 					} label: {
@@ -209,6 +210,18 @@ struct SourcesView: View {
 		#else
 		ToolbarItem(placement: .topBarLeading) { SourcesPageTitle(title: _pageTitle) }
 		#endif
+	}
+
+	/// Between the Apps page and the list of repositories. It stays that way,
+	/// it's the same setting as Default View.
+	private var _viewToggle: some View {
+		Button {
+			NBHaptic.tap()
+			_collections.home = _showsList ? .apps : .list
+		} label: {
+			Image(systemName: _showsList ? "square.grid.2x2" : "list.bullet")
+				.accessibilityLabel(String.localized(_showsList ? "Apps" : "Repositories"))
+		}
 	}
 
 	private func _openAllApps(searching: Bool = false) {
@@ -633,6 +646,7 @@ struct SourcesView: View {
 				.disabled(_selectedSources.isEmpty)
 			} else {
 				HStack {
+					if !_isInSettings { _viewToggle }
 					_sortMenu
 					Button {
 						_isAddingPresenting = true
