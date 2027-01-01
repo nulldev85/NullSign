@@ -181,7 +181,7 @@ enum InstallCleanup {
 				let sameApp = app.isSigned
 					? app.identifier != nil && app.identifier == new.identifier
 					: app.originalIdentifier != nil && app.originalIdentifier == new.originalIdentifier
-				guard sameApp else { return false }
+				guard sameApp, app.platform == new.platform else { return false }
 
 				let installedVersion = new.version ?? ""
 				if AppUpdateChecker.isNewerRelease(installedVersion, build: new.bundleBuild, than: version, installedBuild: app.bundleBuild) {

@@ -171,7 +171,8 @@ extension AppShelves {
 		func save() { Self._memory.results = _known }
 
 		mutating func classify(_ app: ASRepository.App) -> Result {
-			let key = "\(app.id ?? "")|\(app.name ?? "")|\(app.category ?? "")"
+			let isTV = app.isTVBuild
+			let key = "\(app.id ?? "")|\(app.name ?? "")|\(app.category ?? "")|\(isTV)"
 			if let result = _known[key] { return result }
 			let match = AppClassifier.match(
 				name: app.currentName,
@@ -180,7 +181,7 @@ extension AppShelves {
 				description: app.localizedDescription ?? app.description,
 				sourceCategory: app.category
 			)
-			let result = (match, AppClassifier.identity(name: app.currentName, bundleID: app.id, match: match))
+			let result = (match, AppClassifier.identity(name: app.currentName, bundleID: app.id, match: match, isTV: isTV))
 			_known[key] = result
 			return result
 		}

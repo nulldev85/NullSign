@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AltSourceKit
 
 enum AppPlatform: String, CaseIterable {
 	case iOS
@@ -52,6 +53,31 @@ extension AppInfoPresentable {
 
 		return resolved
 	}
+}
+
+// MARK: - Sources
+
+extension ASRepository.App {
+	var isTVBuild: Bool { AppClassifier.isTVBuild(name: name, url: currentDownloadUrl) }
+
+	/// Tells an Apple TV build apart when it's listed under the same name
+	var displayName: String {
+		isTVBuild && !currentName.localizedCaseInsensitiveContains("tvOS") ? "\(currentName) tvOS" : currentName
+	}
+
+	/// Whether a copy in the library can be this app. The iPhone and Apple TV
+	/// builds of an app can share a bundle ID, and one is never the other.
+	func isForSamePlatform(asTVCopy isTV: Bool, origin: AppOrigin?) -> Bool {
+		if isTVBuild { return isTV }
+		guard isTV else { return true }
+		// Not every source says an app is for Apple TV. Then the copy's own
+		// origin doesn't either.
+		return origin.map { !$0.isTVBuild } ?? false
+	}
+}
+
+extension AppOrigin {
+	var isTVBuild: Bool { AppClassifier.isTVBuild(name: name, url: downloadURL) }
 }
 
 struct PlatformBadge: View {

@@ -84,6 +84,9 @@ final class AppUpdateChecker: ObservableObject {
 	private let _trigger = PassthroughSubject<Void, Never>()
 
 	private static let _pinsKey = "NullSign.updatePins"
+	/// For an Apple TV app whose iPhone version is in the library as well,
+	/// under the same bundle ID
+	nonisolated private static let _tvSuffix = " (tvOS)"
 
 	var updateCount: Int { updates.count }
 
@@ -120,7 +123,9 @@ final class AppUpdateChecker: ObservableObject {
 	}
 
 	func key(for app: ASRepository.App) -> String? {
-		[app.id, app.realIdentifier].compactMap { $0 }.first(where: _libraryKeys.contains)
+		let ids = [app.id, app.realIdentifier].compactMap { $0 }
+		if app.isTVBuild, let key = ids.map({ $0 + Self._tvSuffix }).first(where: _libraryKeys.contains) { return key }
+		return ids.first(where: _libraryKeys.contains)
 	}
 
 	func libraryApp(for update: AppUpdate) -> AppInfoPresentable? {
@@ -269,6 +274,7 @@ final class AppUpdateChecker: ObservableObject {
 		let uuid: String
 		let key: String
 		let name: String
+		let isTV: Bool
 		let version: String
 		/// CFBundleVersion from the app's own Info.plist.
 		let bundleBuild: String?
@@ -306,6 +312,7 @@ final class AppUpdateChecker: ObservableObject {
 			// Nightly builds count in dates, so they only compare with each other
 			self.key = GitHubSource.isNightly(appID) ? appID : identifier
 			self.name = app.name ?? identifier
+			self.isTV = app.platform == .tvOS
 			self.version = version
 			self.bundleBuild = app.bundleBuild
 			self.origin = origin
@@ -327,6 +334,7 @@ final class AppUpdateChecker: ObservableObject {
 	}
 
 	private struct Group {
+		let id: String
 		let key: String
 		let entries: [LibraryEntry]
 		let top: LibraryEntry
@@ -334,17 +342,22 @@ final class AppUpdateChecker: ObservableObject {
 	}
 
 	nonisolated private static func _compute(_ input: Input) -> Output {
-		var groups: [String: Group] = Dictionary(grouping: input.library, by: \.key).mapValues { entries in
+		// The iPhone and Apple TV builds of an app update on their own
+		let phoneKeys = Set(input.library.filter { !$0.isTV }.map(\.key))
+		func id(_ entry: LibraryEntry) -> String {
+			entry.isTV && phoneKeys.contains(entry.key) ? entry.key + _tvSuffix : entry.key
+		}
+		var groups: [String: Group] = Dictionary(grouping: input.library, by: id).mapValues { entries in
 			let top = entries.max {
 				isNewerRelease($1.installedVersion, build: $1.installedBuild, than: $0.installedVersion, installedBuild: $0.installedBuild)
 			}!
-			return Group(key: top.key, entries: entries, top: top)
+			return Group(id: id(top), key: top.key, entries: entries, top: top)
 		}
 
 		var keysByAppID: [String: [String]] = [:]
 		for group in groups.values {
 			for id in Set([group.key] + group.entries.compactMap(\.origin?.appID)) {
-				keysByAppID[id, default: []].append(group.key)
+				keysByAppID[id, default: []].append(group.id)
 			}
 		}
 
@@ -359,18 +372,21 @@ final class AppUpdateChecker: ObservableObject {
 				else { continue }
 
 				let candidate = AppUpdate.Candidate(sourceID: source.id, sourceName: source.name, repository: source.repository, app: app)
-				for key in keys { groups[key]?.candidates.append(candidate) }
+				for key in keys {
+					guard let top = groups[key]?.top, app.isForSamePlatform(asTVCopy: top.isTV, origin: top.origin) else { continue }
+					groups[key]?.candidates.append(candidate)
+				}
 			}
 		}
 
 		let updates = groups.values.compactMap { group -> AppUpdate? in
-			let ignored = input.ignored.contains(group.key) || group.entries.contains { $0.origin?.appID.map(input.ignored.contains) == true }
+			let ignored = input.ignored.contains(group.key) || input.ignored.contains(group.id) || group.entries.contains { $0.origin?.appID.map(input.ignored.contains) == true }
 			guard !ignored else { return nil }
 
 			// Follow the listing the newest copy came from. Sources often list
 			// several tweaked builds of one app under the same bundle ID, so
 			// matching on the bundle ID alone can swap one for another.
-			let pin = input.pins[group.key]
+			let pin = input.pins[group.id]
 			var pool = group.candidates
 			var isAmbiguous = false
 			if let origin = group.top.origin, let name = origin.name {
@@ -409,7 +425,7 @@ final class AppUpdateChecker: ObservableObject {
 			guard !candidates.isEmpty else { return nil }
 
 			return AppUpdate(
-				id: group.key,
+				id: group.id,
 				name: group.top.name,
 				installedVersion: group.top.installedVersion,
 				installedVersionLabel: group.top.installedVersionLabel,

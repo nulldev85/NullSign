@@ -32,6 +32,7 @@ final class LibraryIndex {
 		let originalIdentifier: String?
 		let version: String
 		let isSigned: Bool
+		let isTV: Bool
 		let origin: AppOrigin?
 	}
 
@@ -51,6 +52,7 @@ final class LibraryIndex {
 				originalIdentifier: app.originalIdentifier,
 				version: app.version ?? "",
 				isSigned: app.isSigned,
+				isTV: app.platform == .tvOS,
 				origin: origins[uuid]
 			)
 		}
@@ -109,7 +111,10 @@ enum SourceAppActions {
 			let origin = item.origin
 			let isSameFile = origin?.downloadURL != nil && origin?.downloadURL == app.currentDownloadUrl
 			let isSameApp = app.id.map { !$0.isEmpty && ($0 == item.originalIdentifier || $0 == item.identifier || (app.bundleID == nil && $0 == origin?.appID)) } ?? false
-			guard isSameFile || isSameApp || item.name == name else { return nil }
+			guard
+				isSameFile || isSameApp || item.name == name,
+				isSameFile || app.isForSamePlatform(asTVCopy: item.isTV, origin: origin)
+			else { return nil }
 			return LibraryCopy(
 				uuid: item.uuid,
 				isSigned: item.isSigned,

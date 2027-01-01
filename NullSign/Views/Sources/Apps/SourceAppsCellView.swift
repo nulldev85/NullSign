@@ -22,7 +22,7 @@ struct SourceAppsCellView: View {
 		VStack {
 			HStack(spacing: 10) {
 				FRIconCellView(
-					title: app.currentName,
+					title: app.displayName,
 					subtitle: subtitle ?? Self.appDescription(app: app),
 					iconUrl: app.iconURL
 				)

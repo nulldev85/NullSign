@@ -372,7 +372,7 @@ struct UpdatePickerView: View {
 	private func _row(_ candidate: AppUpdate.Candidate, key: String) -> some View {
 		HStack(spacing: 2) {
 			FRIconCellView(
-				title: candidate.app.currentName,
+				title: candidate.app.displayName,
 				subtitle: candidate.subtitle,
 				iconUrl: candidate.app.iconURL
 			)

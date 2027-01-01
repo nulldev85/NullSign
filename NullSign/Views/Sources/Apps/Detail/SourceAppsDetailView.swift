@@ -136,7 +136,7 @@ extension SourceAppsDetailView {
 		VStack(spacing: 6) {
 			FloatingAppIcon(icon: _icon, palette: _palette)
 				.padding(.bottom, 10)
-			Text(AppTweaks.title(app.currentName))
+			Text(AppTweaks.title(app.displayName))
 				.font(.roundedUI(.largeTitle, weight: .heavy))
 				.multilineTextAlignment(.center)
 				.lineLimit(2)
@@ -298,7 +298,7 @@ extension SourceAppsDetailView {
 			facts.append((.localized("Size"), size))
 		}
 		if let minimum = _version?.minOSVersion, minimum.majorVersion > 0 {
-			let system = app.currentName.localizedCaseInsensitiveContains("tvOS") ? "tvOS" : "iOS"
+			let system = app.isTVBuild ? "tvOS" : "iOS"
 			let minor = minimum.minorVersion > 0 ? ".\(minimum.minorVersion)" : ""
 			facts.append((.localized("Needs"), "\(system) \(minimum.majorVersion)\(minor)+"))
 		}

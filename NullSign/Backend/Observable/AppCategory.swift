@@ -47,9 +47,9 @@ enum AppClassifier {
 
 	/// Two listings are the same app when they share any of these. Sources
 	/// change names ("Infuse Pro", "Infuse++") and bundle IDs as they like.
-	static func identity(name: String, bundleID: String?, match: Match) -> Set<String> {
+	static func identity(name: String, bundleID: String?, match: Match, isTV: Bool) -> Set<String> {
 		let keys = _identity(name: name, bundleID: bundleID, match: match)
-		return isTVBuild(name) ? Set(keys.map { tvPrefix + $0 }) : keys
+		return isTV ? Set(keys.map { tvPrefix + $0 }) : keys
 	}
 
 	/// An Apple TV build is not the app for this device, it's updated on its own
@@ -85,7 +85,13 @@ enum AppClassifier {
 		return numbers.isEmpty ? nil : numbers
 	}
 
-	static func isTVBuild(_ name: String) -> Bool { name.lowercased().contains("tvos") }
+	/// Some sources give an app's Apple TV build the same name and bundle ID
+	/// as the one for iPhone, then only its file says which one it is.
+	static func isTVBuild(name: String?, url: URL?) -> Bool {
+		if name?.lowercased().contains("tvos") == true { return true }
+		guard let file = url?.lastPathComponent.lowercased(), file.contains("tvos") else { return false }
+		return _words(in: file).contains { $0 == "tvos" || $0 == "appletvos" }
+	}
 
 	/// The name without what sources tack onto it
 	static func baseName(_ name: String) -> String {

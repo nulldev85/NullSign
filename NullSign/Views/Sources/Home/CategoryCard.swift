@@ -126,7 +126,7 @@ struct AppShelfRow: View {
 						fallbackAssetName: SourceBundledIcon.assetName(forBundleIdentifier: entry.app.id)
 					)
 					VStack(alignment: .leading, spacing: 2) {
-						Text(entry.app.currentName)
+						Text(entry.app.displayName)
 							.font(.roundedUI(.body, weight: .semibold))
 							.foregroundStyle(.white)
 						Text(entry.subtitle)
