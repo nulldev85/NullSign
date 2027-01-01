@@ -48,8 +48,9 @@ struct GitHubBuild {
 		}
 	}
 
-	fileprivate static func _key(_ title: String) -> String {
-		let platforms: Set = ["ios", "iphone", "iphoneos", "ipad", "ipados", "arm64", "universal", "release", "unsigned", "ipa"]
+	fileprivate static func _key(_ title: String, forTV: Bool) -> String {
+		var platforms: Set = ["ios", "iphone", "iphoneos", "ipad", "ipados", "arm64", "universal", "release", "unsigned", "ipa"]
+		if forTV { platforms.formUnion(["tvos", "appletvos", "appletv"]) }
 		let words = title.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "+" }.map(String.init)
 		let key = words.filter { !platforms.contains($0) }.joined(separator: "-")
 		return key.isEmpty ? words.joined(separator: "-") : key
@@ -83,16 +84,17 @@ extension [GitHubBuild] {
 		}
 	}
 
-	/// Expects the newest build first
-	func apps(in repo: String) -> [App] {
+	/// Expects the newest build first. Apple TV files go in on their own, so
+	/// they never change what the iPhone ones are called.
+	func apps(in repo: String, forTV: Bool = false) -> [App] {
 		let titles = _withoutSharedEnding(map { build in build.files.map(build._title) })
-		let keys = titles.map { $0.map(GitHubBuild._key) }
+		let keys = titles.map { $0.map { GitHubBuild._key($0, forTV: forTV) } }
 		let distinct = Set(keys.joined()).count
 		let total = keys.joined().count
 		// Projects ship the same few files every time, collections different apps under dates or "Latest"
 		let isCollection = distinct > 10 && total < distinct * Swift.max(3, count / 5)
 
-		let repoKey = GitHubBuild._key(repo)
+		let repoKey = GitHubBuild._key(repo, forTV: forTV)
 		// Only the oldest release counts, or a second file in a new one would change the identifier
 		var known: Set<String> = []
 		var mainKeys: Set<String> = []

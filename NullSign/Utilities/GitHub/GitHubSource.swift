@@ -119,9 +119,9 @@ private extension GitHubSource {
 
 // MARK: - Builds
 private extension GitHubBuild {
-	init?(_ release: GitHubSource.Release, isPrivate: Bool) {
+	init?(_ release: GitHubSource.Release, isPrivate: Bool, forTV: Bool) {
 		func assets(_ type: String) -> [GitHubSource.Release.Asset] {
-			release.assets.filter { ($0.name as NSString).pathExtension.lowercased() == type && Self._isForPhones($0.name) }
+			release.assets.filter { ($0.name as NSString).pathExtension.lowercased() == type && (forTV ? Self._isForTV($0.name) : Self._isForPhones($0.name)) }
 		}
 		let assets = [assets("ipa"), assets("tipa")].first { !$0.isEmpty } ?? []
 		guard !release.draft, !assets.isEmpty else { return nil }
@@ -178,6 +178,11 @@ private extension GitHubBuild {
 		return !others.contains { name.lowercased().contains($0) }
 	}
 
+	static func _isForTV(_ name: String) -> Bool {
+		let name = name.lowercased()
+		return name.contains("tvos") && !["simulator", "dsym", "symbols"].contains(where: name.contains)
+	}
+
 	static func _day(_ date: Date) -> String {
 		date.formatted(.iso8601.year().month().day()).replacingOccurrences(of: "-", with: ".")
 	}
@@ -220,11 +225,11 @@ extension GitHubSource {
 		let stable = try await releases
 		var source = self
 		source.prereleases = prereleases || stable.hasOnlyPrereleases
-		var apps = _apps(from: stable.builds, id: id)
+		var apps = _apps(from: stable, id: id)
 		var hasMore = stable.hasMore
 		do {
 			let nightlies = try await nightlies
-			apps += _apps(from: nightlies.builds, id: "\(id)/\(Self.nightlyPath)", suffix: "Nightly")
+			apps += _apps(from: nightlies, id: "\(id)/\(Self.nightlyPath)", suffix: "Nightly")
 			hasMore = hasMore || nightlies.hasMore
 		} catch where !apps.isEmpty {
 			FileLogger.error("no nightly builds from \(name): \(error.message)", category: "sources")
@@ -251,7 +256,7 @@ extension GitHubSource {
 		let page = isNightly
 			? try await _nightlies(access, page: page, headers)
 			: try await _releases(access, page: page, headers)
-		let versions = _apps(from: page.builds, id: isNightly ? nightlyID : id)
+		let versions = _apps(from: page, id: isNightly ? nightlyID : id)
 			.first { $0["bundleIdentifier"] as? String == app }?["versions"] ?? []
 		let data = try JSONSerialization.data(withJSONObject: versions)
 		return (try JSONDecoder().decode([ASRepository.App.Version].self, from: data), page.hasMore)
@@ -263,6 +268,7 @@ extension GitHubSource {
 
 	private struct Page {
 		var builds: [GitHubBuild] = []
+		var tvBuilds: [GitHubBuild] = []
 		var hasMore = false
 		var hasOnlyPrereleases = false
 	}
@@ -292,14 +298,17 @@ extension GitHubSource {
 	private func _releases(_ access: Access, page: Int, _ headers: [String: String]) async throws -> Page {
 		let isFirst = page == 1
 		let all = try await _get([Release].self, "/releases?per_page=\(Self._pageSize)&page=\(page)", headers, token: access.token)
-		func builds(_ releases: [Release]) -> [GitHubBuild] {
-			releases.compactMap { GitHubBuild($0, isPrivate: access.repository?.private == true) }.sorted { $0.date > $1.date }
+		func builds(_ releases: [Release], forTV: Bool = false) -> [GitHubBuild] {
+			releases.compactMap { GitHubBuild($0, isPrivate: access.repository?.private == true, forTV: forTV) }.sorted { $0.date > $1.date }
 		}
 
-		var page = Page(builds: builds(prereleases ? all : all.filter { !$0.prerelease }), hasMore: all.count == Self._pageSize)
+		let listed = prereleases ? all : all.filter { !$0.prerelease }
+		var page = Page(builds: builds(listed), tvBuilds: builds(listed, forTV: true), hasMore: all.count == Self._pageSize)
 		if isFirst, page.builds.isEmpty {
 			page.builds = builds(all)
-			page.hasOnlyPrereleases = !page.builds.isEmpty
+			let hasStableTV = !page.tvBuilds.isEmpty
+			if !hasStableTV { page.tvBuilds = builds(all, forTV: true) }
+			page.hasOnlyPrereleases = !page.builds.isEmpty || (!hasStableTV && !page.tvBuilds.isEmpty)
 		}
 		return page
 	}
@@ -316,8 +325,15 @@ extension GitHubSource {
 		return Page(builds: builds.sorted { $0.date > $1.date }, hasMore: all.count == Self._pageSize)
 	}
 
-	private func _apps(from builds: [GitHubBuild], id: String, suffix: String? = nil) -> [[String: Any]] {
-		builds.apps(in: repo).map { app in
+	private func _apps(from page: Page, id: String, suffix: String? = nil) -> [[String: Any]] {
+		_entries(for: page.builds.apps(in: repo), id: id, suffix: suffix)
+			+ _entries(for: page.tvBuilds.apps(in: repo, forTV: true), id: id, suffix: suffix, forTV: true)
+	}
+
+	private func _entries(for apps: [[GitHubBuild].App], id: String, suffix: String?, forTV: Bool = false) -> [[String: Any]] {
+		apps.map { app in
+			let key = [forTV ? "tvos" : "", app.key].filter { !$0.isEmpty }.joined(separator: "-")
+			let system = forTV && !app.name.lowercased().contains("tvos") ? "tvOS" : nil
 			let versions = app.versions.map { version -> [String: Any] in
 				[
 					"version": version.name,
@@ -329,8 +345,8 @@ extension GitHubSource {
 			}
 
 			var entry: [String: Any] = [
-				"bundleIdentifier": app.key.isEmpty ? id : "\(id)/\(app.key)",
-				"name": [app.name, suffix].compactMap { $0 }.joined(separator: " "),
+				"bundleIdentifier": key.isEmpty ? id : "\(id)/\(key)",
+				"name": [app.name, system, suffix].compactMap { $0 }.joined(separator: " "),
 				"subtitle": name,
 				"developerName": owner,
 				"iconURL": _iconURL,
